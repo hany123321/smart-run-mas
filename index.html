@@ -522,6 +522,29 @@ tbody tr:last-child{border-bottom:0}
 tbody tr:hover{background:var(--panel-2)}
 td .btn{margin-inline-end:var(--sp-1)}
 
+/* البضاعة والمصنعية */
+.side-panel .side-src{font-size:12.5px}
+.side-table{min-width:420px}
+.side-table th[scope="row"]{color:var(--muted);font-weight:500;font-size:13px;background:transparent;width:34%}
+.side-table td.num{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+.side-table .side-profit{font-weight:700;font-size:15px}
+.side-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px;vertical-align:1px}
+.side-dot.goods{background:var(--blue)} .side-dot.work{background:var(--yellow)}
+.side-badge{border:0;cursor:pointer;font-family:inherit;font-size:12px;font-weight:600}
+.side-badge:hover{filter:brightness(1.15)}
+.side-badge:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.side-split{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;margin-top:var(--sp-3)}
+.side-split[hidden]{display:none}
+.side-split input{max-width:180px}
+.seg.seg-side{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}
+@media (max-width:640px){
+  .side-table{min-width:0}
+  .side-table th,.side-table td{padding:9px 6px}
+  .side-table td.num{font-size:12.5px}
+  .side-table .side-profit{font-size:13.5px}
+  .side-table th[scope="row"]{font-size:12px;width:auto}
+}
+
 /* مكونات عرض السعر جوه المشروع */
 .parts-table td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .parts-table .parts-buy{width:100%;min-width:110px;padding:7px 10px}
@@ -1839,14 +1862,25 @@ const TECH_FIELDS = [
 ];
 
 /* ---------- فئات المصروفات السريعة ---------- */
+/* side: الحركة تبع البضاعة ولا المصنعية (شغل إيدك). «أخرى» من غير side
+   فبتتسأل عنه في الفورم. */
 const EXPENSE_CATEGORIES = [
-  { label:'موصلات وتوصيلات', type:'purchase' },
-  { label:'أكل عمال',        type:'expense'  },
-  { label:'مصنعية مساعدين',  type:'labor'    },
-  { label:'مواصلات',         type:'expense'  },
-  { label:'أدوات وعدد',      type:'purchase' },
-  { label:'أخرى',            type:'expense'  }
+  { label:'موصلات وتوصيلات', type:'purchase', side:'goods' },
+  { label:'نقل وشحن',        type:'expense',  side:'goods' },
+  { label:'تخزين',           type:'expense',  side:'goods' },
+  { label:'مواصلات',         type:'expense',  side:'goods' },
+  { label:'يوميات عمال',     type:'labor',    side:'work'  },
+  { label:'مصنعية مساعدين',  type:'labor',    side:'work'  },
+  { label:'أكل عمال',        type:'expense',  side:'work'  },
+  { label:'أدوات وعدد',      type:'purchase', side:'work'  },
+  { label:'أخرى',            type:'expense',  side:''      }
 ];
+
+/* البضاعة والمصنعية: كل حركة على مشروع تبع ناحية من الاتنين */
+const SIDES = {
+  goods: { label:'بضاعة',   tone:'blue'   },
+  work:  { label:'مصنعية',  tone:'yellow' }
+};
 
 
 /* ===== تهيئة Firebase ===== */
@@ -5102,6 +5136,7 @@ Actions['project-edit'] = function(el){
         '<input id="fProjectValue" type="number" min="0" step="any" value="' + esc(p.value || 0) + '"></div>' +
       '<div class="field"><label for="fProjectDate">تاريخ البداية</label>' +
         '<input id="fProjectDate" type="date" value="' + escAttr(p.date || '') + '"></div>' +
+      projectSideFieldsHtml(p) +
       '<div class="field span-2"><label>لون المشروع</label>' + colorPickerHtml(selectedProjectColor) + '</div>' +
       '<div class="field span-2"><label for="fProjectNotes">ملاحظات</label>' +
         '<textarea id="fProjectNotes">' + esc(p.notes || '') + '</textarea></div>' +
@@ -5112,17 +5147,39 @@ Actions['project-edit'] = function(el){
     '</div>');
 };
 
+function projectSideFieldsHtml(p){
+  const q = quoteById(p.quoteId);
+  const ph = q ? [fmt(itemsTotal(q.items)), fmt(+q.labor || 0)] : ['0', '0'];
+  const man = hasManualSplit(p);
+  return '<div class="field"><label for="fGoodsValue">منها قيمة البضاعة</label>' +
+      '<input id="fGoodsValue" type="number" min="0" step="any" value="' + (man ? esc(p.goodsValue) : '') + '" placeholder="' + escAttr(ph[0]) + '"></div>' +
+    '<div class="field"><label for="fWorkValue">ومنها قيمة المصنعية</label>' +
+      '<input id="fWorkValue" type="number" min="0" step="any" value="' + (man ? esc(p.workValue) : '') + '" placeholder="' + escAttr(ph[1]) + '"></div>' +
+    '<div class="field span-2"><span class="hint">' +
+      (q ? 'سيبهم فاضيين عشان يتاخدوا من عرض السعر المربوط (البنود بضاعة، وتكلفة العمل مصنعية).'
+         : 'المشروع مش مربوط بعرض سعر، فاكتبهم هنا. ولو ربطت عرض وسبتهم فاضيين هيتاخدوا منه.') +
+    '</span></div>';
+}
+
 Actions['project-save'] = function(el){
   const p = projectById(el.dataset.id);
   if (!p) return;
   const name = byId('fProjectName').value.trim();
   if (!name) { Toast.warn('اكتب اسم المشروع.'); return; }
+  if ((byId('fGoodsValue').value.trim() === '') !== (byId('fWorkValue').value.trim() === '')) {
+    Toast.warn('اكتب قيمة البضاعة وقيمة المصنعية الاتنين، أو سيبهم فاضيين.'); return;
+  }
   p.name = name;
   p.clientName = byId('fClientName').value.trim();
   p.value = +byId('fProjectValue').value || 0;
   p.date = byId('fProjectDate').value;
   p.notes = byId('fProjectNotes').value.trim();
   p.color = selectedProjectColor;
+  // قيمة البضاعة والمصنعية: الاتنين أو ولا واحد (فاضيين = من عرض السعر)
+  const gv = byId('fGoodsValue').value.trim(), wv = byId('fWorkValue').value.trim();
+  if (gv !== '' && wv !== '') { p.goodsValue = +gv || 0; p.workValue = +wv || 0; }
+  else if (gv === '' && wv === '') { delete p.goodsValue; delete p.workValue; }
+  else { Toast.warn('اكتب قيمة البضاعة وقيمة المصنعية الاتنين، أو سيبهم فاضيين.'); return; }
   Data.logActivity('update', 'تعديل مشروع: ' + name);
   Modal.close();
   saveAndRender('تم حفظ التعديل');
@@ -5181,7 +5238,11 @@ function renderProjectDetailPage(){
         '<div class="list-item">' +
           '<div class="li-main"><div class="li-title">' + esc(a.desc || 'زيادة شغل') + '</div>' +
             '<div class="li-meta">' + esc(a.date || '') + '</div></div>' +
-          '<div class="li-side"><span class="amount in">+' + esc(dmoney(a.amount)) + '</span>' +
+          '<div class="li-side">' +
+            '<button type="button" class="badge side-badge ' + (SIDES[a.side] ? SIDES[a.side].tone : 'red') + '" data-act="addition-side" ' +
+              'data-pid="' + escAttr(pid) + '" data-id="' + escAttr(a.id) + '" title="دوس عشان تبدّل بين بضاعة ومصنعية">' +
+              esc(SIDES[a.side] ? SIDES[a.side].label : 'مش متحددة') + '</button>' +
+            '<span class="amount in">+' + esc(dmoney(a.amount)) + '</span>' +
             '<button type="button" class="btn btn-danger btn-sm" data-act="addition-del" ' +
               'data-pid="' + escAttr(pid) + '" data-id="' + escAttr(a.id) + '">حذف</button></div>' +
         '</div>').join('')
@@ -5217,10 +5278,11 @@ function renderProjectDetailPage(){
             '<div class="li-meta">' + esc(typeLabel(t.type)) + ' · ' + esc(t.date || '') + '</div>' +
           '</div>' +
           '<div class="li-side">' +
+            sideBadgeHtml(t) +
             (t.invoiceImage
               ? '<button type="button" class="btn btn-ghost btn-sm" data-act="tx-invoice" data-id="' + escAttr(t.id) + '">الفاتورة</button>'
               : '<span class="badge">بدون فاتورة</span>') +
-            '<button type="button" class="btn btn-ghost btn-sm" data-act="tx-edit" data-id="' + escAttr(t.id) + '">تعديل</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-act="tx-edit" data-id="' + escAttr(t.id) + '" data-back="' + escAttr(pid) + '">تعديل</button>' +
             '<button type="button" class="btn btn-danger btn-sm" data-act="tx-del" data-id="' + escAttr(t.id) + '" data-back="' + escAttr(pid) + '">حذف</button>' +
             '<span class="amount ' + typeClass(t.type) + '">' +
               (t.type === 'payment' ? '+' : '−') + esc(dmoney(t.amount)) + '</span>' +
@@ -5259,6 +5321,8 @@ function renderProjectDetailPage(){
         ' (المتفق عليه مع الورشة لا يُخصم إلا لما يتدفع)</div>'
       : '') +
 
+    sidePanelHtml(p) +
+
     '<div class="panel"><div class="panel-head"><h3>حركات المشروع</h3><div class="panel-actions">' +
       '<button type="button" class="btn btn-tone-blue btn-sm" data-act="tx-new" data-pid="' + escAttr(pid) + '">+ حركة</button>' +
       '<button type="button" class="btn btn-tone-violet btn-sm" data-act="project-edit" data-id="' + escAttr(pid) + '">✎ تعديل</button>' +
@@ -5286,6 +5350,183 @@ function renderProjectDetailPage(){
    مراحل الشغل — ما تم عمله وما تبقى في كل مشروع
    محفوظة جوه المشروع: p.tasks = [{id, title, done, date, created}]
    ============================================================ */
+/* ============================================================
+   البضاعة والمصنعية — كل فلوس المشروع متقسمة ناحيتين
+   ------------------------------------------------------------
+   t.side = 'goods' | 'work' | 'split' (للدفعة: t.goodsAmount للبضاعة
+   والباقي مصنعية). الحركات القديمة من غير side: المشتريات بضاعة،
+   والمصنعية مصنعية، والدفعات والمصروفات «مش متحددة» لحد ما تتحدد.
+   قيمة كل ناحية: p.goodsValue / p.workValue لو اتكتبوا، وإلا من عرض
+   السعر المربوط (البنود = بضاعة، تكلفة العمل = مصنعية).
+   ============================================================ */
+function txDefaultSide(type){
+  if (type === 'purchase') return 'goods';
+  if (type === 'labor') return 'work';
+  return '';
+}
+
+function txSide(t){
+  if (t.side === 'goods' || t.side === 'work' || (t.side === 'split' && t.type === 'payment')) return t.side;
+  return txDefaultSide(t.type);
+}
+
+/* فلوس الحركة متوزعة على الناحيتين */
+function txSplitAmounts(t){
+  const amt = +t.amount || 0;
+  const side = txSide(t);
+  if (side === 'goods') return { goods: amt, work: 0, none: 0 };
+  if (side === 'work')  return { goods: 0, work: amt, none: 0 };
+  if (side === 'split') {
+    const g = Math.min(amt, Math.max(0, +t.goodsAmount || 0));
+    return { goods: g, work: amt - g, none: 0 };
+  }
+  return { goods: 0, work: 0, none: amt };
+}
+
+function hasManualSplit(p){
+  return p && (p.goodsValue !== undefined && p.goodsValue !== null && p.goodsValue !== '') &&
+              (p.workValue  !== undefined && p.workValue  !== null && p.workValue  !== '');
+}
+
+/* قيمة البضاعة والمصنعية المتفق عليها (من غير الزيادات) */
+function baseSideValues(p){
+  if (hasManualSplit(p)) return { goods: +p.goodsValue || 0, work: +p.workValue || 0, source: 'manual' };
+  const q = quoteById(p.quoteId);
+  if (q) return { goods: itemsTotal(q.items), work: +q.labor || 0, source: 'quote' };
+  return null;
+}
+
+function sideStats(p){
+  const base = baseSideValues(p);
+  const out = {
+    source: base ? base.source : '',
+    goods: { value: base ? base.goods : 0, inSum: 0, costs: 0 },
+    work:  { value: base ? base.work  : 0, inSum: 0, costs: 0 },
+    noneIn: 0, noneCost: 0, noneCount: 0, noneAdd: 0
+  };
+  (p.additions || []).forEach(a => {
+    if (a.side === 'goods' || a.side === 'work') out[a.side].value += (+a.amount || 0);
+    else out.noneAdd += (+a.amount || 0);
+  });
+  db.transactions.filter(t => t.projectId === p.id && t.type !== 'withdrawal').forEach(t => {
+    const sp = txSplitAmounts(t);
+    const key = t.type === 'payment' ? 'inSum' : 'costs';
+    out.goods[key] += sp.goods;
+    out.work[key]  += sp.work;
+    if (sp.none) {
+      out.noneCount++;
+      if (t.type === 'payment') out.noneIn += sp.none; else out.noneCost += sp.none;
+    }
+  });
+  // دفعات ورش التصنيع والتركيب = مصاريف مصنعية
+  out.work.costs += projectManufacturingPaidTotal(p.id);
+  ['goods', 'work'].forEach(k => {
+    const x = out[k];
+    x.profit = x.inSum - x.costs;
+    x.remaining = Math.max(0, x.value - x.inSum);
+  });
+  return out;
+}
+
+function sidePanelHtml(p){
+  const st = sideStats(p);
+  const hasValue = !!st.source || st.goods.value || st.work.value;
+  const row = (label, g, w, cls) =>
+    '<tr><th scope="row">' + esc(label) + '</th>' +
+      '<td class="num ' + (cls || '') + '">' + g + '</td>' +
+      '<td class="num ' + (cls || '') + '">' + w + '</td></tr>';
+  const money2 = v => hasValue ? esc(dmoney(v)) : '<span class="muted">—</span>';
+  const profit = v => numbersHidden ? esc(MASK)
+    : '<span class="amount ' + (v > 0 ? 'in' : (v < 0 ? 'out' : '')) + '" dir="ltr">' +
+        (v < 0 ? '−' : '') + esc(fmt(Math.abs(v))) + '</span> ' + esc(currency());
+
+  const notes = [];
+  if (!st.source) {
+    notes.push('اكتب قيمة البضاعة وقيمة المصنعية من «✎ تعديل»، أو اربط عرض السعر وهتتاخد منه.');
+  } else {
+    const total = st.goods.value + st.work.value + st.noneAdd;
+    if (Math.abs(total - projectValue(p)) >= 1) {
+      notes.push('البضاعة + المصنعية (' + dmoney(total) + ') مش زي القيمة المتفق عليها (' +
+        dmoney(projectValue(p)) + ')' + (st.source === 'quote' ? ' — القيمتين جايين من عرض السعر، وتقدر تكتبهم بإيدك من «✎ تعديل».' : '.'));
+    }
+  }
+  if (st.noneAdd) notes.push('زيادات شغل مش متحددة بـ ' + dmoney(st.noneAdd) + '.');
+
+  return '<div class="panel side-panel"><div class="panel-head"><h3>البضاعة والمصنعية</h3>' +
+      '<span class="muted side-src">' +
+        (st.source === 'quote' ? 'القيمة من عرض السعر المربوط' : (st.source === 'manual' ? 'القيمة مكتوبة في المشروع' : '')) +
+      '</span></div>' +
+    '<div class="table-wrap"><table class="side-table">' +
+      '<caption class="sr-only">فلوس البضاعة وفلوس المصنعية</caption>' +
+      '<thead><tr><th scope="col"></th>' +
+        '<th scope="col"><span class="side-dot goods"></span>البضاعة</th>' +
+        '<th scope="col"><span class="side-dot work"></span>المصنعية (شغل إيدك)</th></tr></thead>' +
+      '<tbody>' +
+        row('المتفق عليه', money2(st.goods.value), money2(st.work.value)) +
+        row('المقبوض من الزبون', esc(dmoney(st.goods.inSum)), esc(dmoney(st.work.inSum))) +
+        row('المصاريف', esc(dmoney(st.goods.costs)), esc(dmoney(st.work.costs))) +
+        row('الربح', profit(st.goods.profit), profit(st.work.profit), 'side-profit') +
+        row('باقي على الزبون', money2(st.goods.remaining), money2(st.work.remaining)) +
+      '</tbody></table></div>' +
+    '<div class="muted parts-note">مصاريف البضاعة: المشتريات والنقل والتخزين والمواصلات. مصاريف المصنعية: يوميات العمال والمساعدين وأكلهم والعدد ودفعات الورش.</div>' +
+    (st.noneCount
+      ? '<div class="parts-warn" role="note">فيه ' + st.noneCount + ' حركة مش متحددة (مقبوض ' + esc(dmoney(st.noneIn)) +
+        '، مصاريف ' + esc(dmoney(st.noneCost)) + ') ومش داخلة في أي ناحية. حددها من زرار «مش متحددة» جنب كل حركة تحت.</div>'
+      : '') +
+    (notes.length ? '<div class="muted parts-note">' + notes.map(esc).join(' ') + '</div>' : '') +
+  '</div>';
+}
+
+function sideBadgeHtml(t){
+  if (t.type === 'withdrawal') return '';
+  const side = txSide(t);
+  const label = side === 'split' ? 'بضاعة + مصنعية' : (SIDES[side] ? SIDES[side].label : 'مش متحددة');
+  const cls = side === 'split' ? 'violet' : (SIDES[side] ? SIDES[side].tone : 'red');
+  return '<button type="button" class="badge side-badge ' + cls + '" data-act="tx-side" data-id="' + escAttr(t.id) + '"' +
+    ' title="تبع البضاعة ولا المصنعية؟ دوس عشان تغيّر">' + esc(label) + '</button>';
+}
+
+/* اختيار الناحية في فورم الحركة */
+let currentTxSide = '';
+let txSideTouched = false;
+
+function txSideFieldHtml(type, side, goodsAmount){
+  const opts = [['goods', 'بضاعة'], ['work', 'مصنعية (شغل إيدي)']];
+  if (type === 'payment') opts.push(['split', 'الاتنين']);
+  return '<div class="field span-2" id="fTxSideField"' + (type === 'withdrawal' ? ' hidden' : '') + '>' +
+      '<label>الفلوس دي تبع</label>' +
+      '<div class="seg seg-side" role="group" aria-label="تبع البضاعة ولا المصنعية">' +
+        opts.map(([k, l]) => '<button type="button" data-act="pick-tx-side" data-side="' + k + '" aria-pressed="' + (k === side) + '">' + esc(l) + '</button>').join('') +
+      '</div>' +
+      '<div id="fTxSplitWrap" class="side-split"' + (side === 'split' ? '' : ' hidden') + '>' +
+        '<label for="fTxGoodsAmount">منها للبضاعة</label>' +
+        '<input id="fTxGoodsAmount" type="number" min="0" step="any" value="' + escAttr(goodsAmount || '') + '" placeholder="0">' +
+        '<span class="hint">والباقي من المبلغ يتحسب مصنعية.</span>' +
+      '</div>' +
+    '</div>';
+}
+
+function redrawTxSideField(){
+  const f = byId('fTxSideField');
+  if (!f) return;
+  const ga = byId('fTxGoodsAmount') ? byId('fTxGoodsAmount').value : '';
+  if (currentTxSide === 'split' && currentTxType !== 'payment') currentTxSide = '';
+  f.outerHTML = txSideFieldHtml(currentTxType, currentTxSide, ga);
+}
+
+/* بيقرا الناحية من الفورم ويحطها في الحركة، أو بيرجّع رسالة غلط */
+function applyTxSide(t, amount){
+  delete t.goodsAmount;
+  if (t.type === 'withdrawal' || !currentTxSide) { delete t.side; return ''; }
+  if (currentTxSide === 'split') {
+    const g = +(byId('fTxGoodsAmount') || {}).value;
+    if (!(g > 0) || g >= amount) return 'اكتب جزء البضاعة: أكبر من صفر وأقل من المبلغ كله.';
+    t.goodsAmount = g;
+  }
+  t.side = currentTxSide;
+  return '';
+}
+
 /* ============================================================
    مكونات عرض السعر — بنود العرض المربوط وسعر الشراء الفعلي
    ============================================================ */
@@ -6053,6 +6294,8 @@ Actions['addition-new'] = function(el){
         '<input id="fAddAmount" type="number" min="0" step="any" placeholder="0"></div>' +
       '<div class="field"><label for="fAddDate">التاريخ</label>' +
         '<input id="fAddDate" type="date" value="' + today() + '"></div>' +
+      '<div class="field"><label for="fAddSide">الزيادة دي تبع</label>' +
+        '<select id="fAddSide"><option value="work">مصنعية</option><option value="goods">بضاعة</option></select></div>' +
     '</div>' +
     '<div class="form-actions">' +
       '<button type="button" class="btn btn-primary" data-act="addition-save" data-pid="' + escAttr(pid) + '">إضافة</button>' +
@@ -6072,6 +6315,7 @@ Actions['addition-save'] = function(el){
     desc: byId('fAddDesc').value.trim(),
     amount,
     date: byId('fAddDate').value,
+    side: byId('fAddSide').value === 'goods' ? 'goods' : 'work',
     created: Date.now()
   });
   Data.logActivity('create', 'زيادة شغل على ' + p.name + ' بمبلغ ' + fmt(amount));
@@ -6079,6 +6323,17 @@ Actions['addition-save'] = function(el){
   Data.save().catch(handleSaveError);
   Actions['project-open']({ dataset:{ id:pid } });
   Toast.ok('تمت إضافة الزيادة');
+};
+
+Actions['addition-side'] = function(el){
+  const p = projectById(el.dataset.pid);
+  const a = p && (p.additions || []).find(x => x.id === el.dataset.id);
+  if (!a) return;
+  a.side = a.side === 'work' ? 'goods' : 'work';   // مش متحددة ← مصنعية ← بضاعة ← مصنعية
+  Data.logActivity('update', 'زيادة شغل على ' + p.name + ': ' + SIDES[a.side].label);
+  renderUI();
+  Data.save().catch(handleSaveError);
+  Actions['project-open']({ dataset:{ id:p.id } });
 };
 
 Actions['addition-del'] = async function(el){
@@ -6748,6 +7003,16 @@ Actions['pick-tx-type'] = function(el){
   currentTxType = el.dataset.type;
   $('[data-act="pick-tx-type"]').forEach(b =>
     b.setAttribute('aria-pressed', String(b.dataset.type === currentTxType)));
+  // المشتريات بضاعة والمصنعية مصنعية، إلا لو اخترت بنفسك
+  if (!txSideTouched) currentTxSide = txDefaultSide(currentTxType);
+  redrawTxSideField();
+};
+
+Actions['pick-tx-side'] = function(el){
+  currentTxSide = el.dataset.side;
+  txSideTouched = true;
+  redrawTxSideField();
+  if (currentTxSide === 'split' && byId('fTxGoodsAmount')) byId('fTxGoodsAmount').focus();
 };
 
 function projectSelectHtml(selected){
@@ -6759,6 +7024,8 @@ function projectSelectHtml(selected){
 
 Actions['tx-new'] = function(el){
   currentTxType = 'payment';
+  currentTxSide = '';
+  txSideTouched = false;
   const pid = (el && el.dataset.pid) || '';
   Modal.open('إضافة حركة',
     txTypeSegHtml(currentTxType) +
@@ -6775,6 +7042,7 @@ Actions['tx-new'] = function(el){
       '<div class="field"><label for="fTxInvoice">صورة الفاتورة</label>' +
         '<input id="fTxInvoice" type="file" accept="image/*">' +
         '<span class="hint">الصورة بتتضغط تلقائياً لتوفير المساحة</span></div>' +
+      txSideFieldHtml(currentTxType, currentTxSide, '') +
     '</div>' +
     '<div class="form-actions">' +
       '<button type="button" class="btn btn-primary" data-act="tx-create"' +
@@ -6787,6 +7055,9 @@ Actions['tx-create'] = async function(el){
   const btn = el;
   const amount = +byId('fTxAmount').value;
   if (!amount || amount <= 0) { Toast.warn('اكتب مبلغ صحيح أكبر من صفر.'); byId('fTxAmount').focus(); return; }
+  if (byId('fTxProject').value && currentTxType === 'payment' && !currentTxSide) {
+    Toast.warn('اختار الدفعة دي تبع البضاعة ولا المصنعية.'); return;
+  }
 
   btn.classList.add('is-loading');
   let invoiceImage = '', invoiceName = '';
@@ -6807,7 +7078,7 @@ Actions['tx-create'] = async function(el){
   }
   btn.classList.remove('is-loading');
 
-  db.transactions.push({
+  const nt = {
     id: uid(),
     type: currentTxType,
     amount,
@@ -6817,7 +7088,10 @@ Actions['tx-create'] = async function(el){
     date: byId('fTxDate').value,
     created: Date.now(),
     invoiceImage, invoiceName
-  });
+  };
+  const sideErr = applyTxSide(nt, amount);
+  if (sideErr) { Toast.warn(sideErr); return; }
+  db.transactions.push(nt);
 
   Data.logActivity('create', typeLabel(currentTxType) + ' بمبلغ ' + fmt(amount));
   Modal.close();
@@ -6837,6 +7111,9 @@ Actions['tx-edit'] = function(el){
   const t = db.transactions.find(x => x.id === el.dataset.id);
   if (!t) { Toast.err('الحركة غير موجودة.'); return; }
   currentTxType = t.type;
+  currentTxSide = t.side ? txSide(t) : '';
+  txSideTouched = !!t.side;
+  const back = el.dataset.back || '';
   Modal.open('تعديل الحركة',
     txTypeSegHtml(currentTxType) +
     '<div class="form-grid">' +
@@ -6852,9 +7129,11 @@ Actions['tx-edit'] = function(el){
       '<div class="field"><label for="fTxInvoice">صورة الفاتورة</label>' +
         '<input id="fTxInvoice" type="file" accept="image/*">' +
         '<span class="hint">' + (t.invoiceImage ? 'اتركها فاضية للاحتفاظ بالحالية' : 'لا توجد صورة حالياً') + '</span></div>' +
+      txSideFieldHtml(currentTxType, currentTxSide, t.goodsAmount) +
     '</div>' +
     '<div class="form-actions">' +
-      '<button type="button" class="btn btn-primary" data-act="tx-save" data-id="' + escAttr(t.id) + '">حفظ التعديل</button>' +
+      '<button type="button" class="btn btn-primary" data-act="tx-save" data-id="' + escAttr(t.id) + '"' +
+        (back ? ' data-back="' + escAttr(back) + '"' : '') + '>حفظ التعديل</button>' +
       '<button type="button" class="btn btn-ghost" data-act="modal-close">إلغاء</button>' +
     '</div>');
 };
@@ -6883,16 +7162,64 @@ Actions['tx-save'] = async function(el){
   }
   el.classList.remove('is-loading');
 
+  // الناحية بتتكتب بس لو اتحددت (الحركات القديمة تفضل زي ما هي لحد ما تحددها)
+  const probe = { type: currentTxType };
+  const sideErr = applyTxSide(probe, amount);
+  if (sideErr) { Toast.warn(sideErr); return; }
+
   t.type = currentTxType;
   t.amount = amount;
   t.projectId = byId('fTxProject').value;
   t.desc = byId('fTxDesc').value.trim();
   t.partyName = byId('fTxParty').value.trim();
   t.date = byId('fTxDate').value;
+  if (probe.side) { t.side = probe.side; } else { delete t.side; }
+  if (probe.goodsAmount) { t.goodsAmount = probe.goodsAmount; } else { delete t.goodsAmount; }
 
   Data.logActivity('update', 'تعديل حركة: ' + (t.desc || typeLabel(t.type)));
   Modal.close();
-  saveAndRender('تم حفظ التعديل');
+  if (el.dataset.back && projectById(el.dataset.back)) {
+    renderUI();
+    Data.save().catch(handleSaveError);
+    Actions['project-open']({ dataset:{ id: el.dataset.back } });
+    Toast.ok('تم حفظ التعديل');
+  } else {
+    saveAndRender('تم حفظ التعديل');
+  }
+};
+
+/* الزرار اللي جنب الحركة في صفحة المشروع: تحديد الناحية بسرعة */
+Actions['tx-side'] = function(el){
+  const t = db.transactions.find(x => x.id === el.dataset.id);
+  if (!t) return;
+  currentTxType = t.type;
+  currentTxSide = t.side ? txSide(t) : '';
+  txSideTouched = true;
+  Modal.open('الحركة دي تبع إيه؟',
+    '<p class="muted" style="margin:0 0 12px">' + esc((t.desc || typeLabel(t.type)) + ' · ' + typeLabel(t.type) + ' · ') +
+      esc(dmoney(t.amount)) + (t.date ? ' · ' + esc(t.date) : '') + '</p>' +
+    '<div class="form-grid">' + txSideFieldHtml(t.type, currentTxSide, t.goodsAmount) + '</div>' +
+    '<div class="form-actions">' +
+      '<button type="button" class="btn btn-primary" data-act="tx-side-save" data-id="' + escAttr(t.id) + '">حفظ</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="project-open" data-id="' + escAttr(t.projectId) + '">رجوع</button>' +
+    '</div>');
+};
+
+Actions['tx-side-save'] = function(el){
+  const t = db.transactions.find(x => x.id === el.dataset.id);
+  if (!t) return;
+  if (!currentTxSide) { Toast.warn('اختار بضاعة ولا مصنعية.'); return; }
+  const probe = { type: t.type };
+  const err = applyTxSide(probe, +t.amount || 0);
+  if (err) { Toast.warn(err); return; }
+  t.side = probe.side;
+  if (probe.goodsAmount) t.goodsAmount = probe.goodsAmount; else delete t.goodsAmount;
+  Data.logActivity('update', 'تحديد ' + (t.desc || typeLabel(t.type)) + ': ' +
+    (t.side === 'split' ? 'بضاعة + مصنعية' : SIDES[t.side].label));
+  renderUI();
+  Data.save().catch(handleSaveError);
+  Actions['project-open']({ dataset:{ id: t.projectId } });
+  Toast.ok('اتحدد');
 };
 
 Actions['tx-del'] = async function(el){
@@ -6934,6 +7261,9 @@ Actions['tx-more'] = function(){
 Actions['expense-new'] = function(el){
   const pid = el.dataset.pid;
   quickExpenseCategory = EXPENSE_CATEGORIES[0];
+  currentTxType = quickExpenseCategory.type;
+  currentTxSide = quickExpenseCategory.side;
+  txSideTouched = false;
   Modal.open('إضافة مصروف مشروع',
     '<div class="seg" role="group" aria-label="فئة المصروف">' +
       EXPENSE_CATEGORIES.map((c, i) =>
@@ -6951,6 +7281,7 @@ Actions['expense-new'] = function(el){
         '<input id="fQxDate" type="date" value="' + today() + '"></div>' +
       '<div class="field span-2"><label for="fQxInvoice">صورة الفاتورة</label>' +
         '<input id="fQxInvoice" type="file" accept="image/*"></div>' +
+      txSideFieldHtml(currentTxType, currentTxSide, '') +
     '</div>' +
     '<div class="form-actions">' +
       '<button type="button" class="btn btn-primary" data-act="expense-save" data-pid="' + escAttr(pid) + '">إضافة المصروف</button>' +
@@ -6962,12 +7293,16 @@ Actions['pick-expense-cat'] = function(el){
   quickExpenseCategory = EXPENSE_CATEGORIES[+el.dataset.idx];
   $('[data-act="pick-expense-cat"]').forEach(b =>
     b.setAttribute('aria-pressed', String(b === el)));
+  currentTxType = quickExpenseCategory.type;
+  currentTxSide = quickExpenseCategory.side;
+  redrawTxSideField();
 };
 
 Actions['expense-save'] = async function(el){
   const pid = el.dataset.pid;
   const amount = +byId('fQxAmount').value;
   if (!amount || amount <= 0) { Toast.warn('اكتب مبلغ صحيح أكبر من صفر.'); return; }
+  if (!currentTxSide) { Toast.warn('اختار المصروف ده تبع البضاعة ولا المصنعية.'); return; }
 
   el.classList.add('is-loading');
   let invoiceImage = '', invoiceName = '';
@@ -6998,6 +7333,7 @@ Actions['expense-save'] = async function(el){
     partyName: byId('fQxParty').value.trim(),
     date: byId('fQxDate').value,
     created: Date.now(),
+    side: currentTxSide,
     invoiceImage, invoiceName
   });
 
