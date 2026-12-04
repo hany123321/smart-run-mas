@@ -522,6 +522,40 @@ tbody tr:last-child{border-bottom:0}
 tbody tr:hover{background:var(--panel-2)}
 td .btn{margin-inline-end:var(--sp-1)}
 
+/* مكونات عرض السعر جوه المشروع */
+.parts-table td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.parts-table .parts-buy{width:100%;min-width:110px;padding:7px 10px}
+.parts-table .parts-buy::placeholder{font-family:var(--f-body);direction:rtl}
+/* على الموبايل كل بند كارت صغير، عشان خانة سعر الشراء ماتستخباش في آخر الجدول */
+@media (max-width:640px){
+  .parts-table{min-width:0}
+  .parts-table thead{display:none}
+  .parts-table tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:6px var(--sp-3);padding:var(--sp-3) 0}
+  .parts-table tbody tr:hover{background:transparent}
+  .parts-table td{padding:0;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)}
+  .parts-table td.pt-idx{display:none}
+  .parts-table td.pt-name{grid-column:1 / -1;font-weight:600;color:var(--text)}
+  .parts-table td[data-label]::before{content:attr(data-label);color:var(--muted);font-size:12px}
+  .parts-table td[data-label="اشتريته بكام"]{grid-column:1 / -1}
+  .parts-table td[data-label="اشتريته بكام"] .parts-buy{max-width:60%}
+}
+.parts-sum{
+  display:flex;flex-wrap:wrap;gap:var(--sp-3) var(--sp-8);
+  margin-top:var(--sp-4);padding-top:var(--sp-4);border-top:1px solid var(--line-soft);
+}
+.parts-sum > div{display:flex;flex-direction:column;gap:2px}
+.parts-sum .muted{font-size:12px}
+.parts-sum b{font-size:17px;font-variant-numeric:tabular-nums;font-weight:700}
+.parts-sum b .amount{font-size:inherit}
+.parts-note{font-size:12.5px;margin:var(--sp-2) 0 var(--sp-3)}
+.parts-warn{
+  font-size:12.5px;margin:0 0 var(--sp-3);padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--r-sm);background:var(--yellow-tint);color:var(--yellow);
+  border:1px solid color-mix(in srgb,var(--yellow) 35%,transparent);
+}
+.quote-project{color:var(--accent-hi);text-decoration:none;white-space:nowrap}
+.quote-project:hover{text-decoration:underline;text-underline-offset:3px}
+
 .empty{
   text-align:center;padding:var(--sp-8) var(--sp-4);color:var(--muted);
   display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);
@@ -2629,6 +2663,18 @@ const Data = (function(){
         m.payments.forEach(pay => { pay.amount = asNumber(pay.amount, 0); });
       });
 
+      /* مكونات عرض السعر المربوط بالمشروع: p.quoteId = العرض،
+         p.parts = [{id, name, qty, price (سعر العرض), buyPrice (سعر الشراء أو null)}] */
+      // المشاريع اللي مالهاش عرض مربوط بتفضل زي ما هي (مابنضيفش حقول فاضية)
+      if (p.quoteId !== undefined && typeof p.quoteId !== 'string') p.quoteId = '';
+      if (p.parts !== undefined) p.parts = asArray(p.parts);
+      (p.parts || []).forEach(it => {
+        it.qty   = asNumber(it.qty, 0);
+        it.price = asNumber(it.price, 0);
+        it.buyPrice = (it.buyPrice === null || it.buyPrice === undefined || it.buyPrice === '')
+          ? null : asNumber(it.buyPrice, null);
+      });
+
       /* البيانات الفنية: المشاريع القديمة مافيهاش الحقول دي، فبنضمن
          وجودها هنا بدل ما الواجهة تقع على undefined. */
       p.tech = (p.tech && typeof p.tech === 'object') ? p.tech : {};
@@ -3134,18 +3180,27 @@ function renderDocList(kind){
     const numberBit = cfg.hasNumber
       ? '<span class="badge">رقم ' + esc(invoiceNumberLabel(doc.number)) + '</span>'
       : '';
+    const linkedProject = kind === 'quote' ? projectOfQuote(doc.id) : null;
+    const projectBit = linkedProject
+      ? ' · <a href="#" class="quote-project" data-act="project-open" data-id="' + escAttr(linkedProject.id) + '">' +
+          'مربوط بمشروع ' + esc(linkedProject.name || '') + '</a>'
+      : '';
 
     return '<div class="' + cls + '"' + style + '>' +
       '<div class="li-main">' +
         '<div class="li-title">' + numberBit + esc(doc.clientName || 'عميل بدون اسم') + '</div>' +
         '<div class="li-meta">' +
           esc(doc.title || cfg.label) + ' · ' + esc(doc.date || '') +
-          ' · ' + (doc.items || []).length + ' بند' +
+          ' · ' + (doc.items || []).length + ' بند' + projectBit +
         '</div>' +
       '</div>' +
       '<div class="li-side">' +
         '<span class="amount">' + esc(money(docGrandTotal(kind, doc))) + '</span>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-act="doc-edit" data-kind="' + kind + '" data-id="' + escAttr(doc.id) + '">تعديل</button>' +
+        (kind === 'quote'
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-act="quote-link" data-id="' + escAttr(doc.id) + '">' +
+              (linkedProject ? 'غيّر المشروع' : 'اربط بمشروع') + '</button>'
+          : '') +
         '<button type="button" class="btn btn-ghost btn-sm" data-act="doc-print" data-kind="' + kind + '" data-id="' + escAttr(doc.id) + '">📄 طباعة</button>' +
         '<button type="button" class="btn btn-ghost btn-sm btn-wa" data-act="doc-whatsapp" data-kind="' + kind + '" data-id="' + escAttr(doc.id) + '" title="ابعت على واتساب">' + WA_ICON + ' واتساب</button>' +
         '<button type="button" class="btn btn-danger btn-sm" data-act="doc-delete" data-kind="' + kind + '" data-id="' + escAttr(doc.id) + '">حذف</button>' +
@@ -4036,6 +4091,51 @@ function projectStats(pid){
   const p = projectById(pid);
   const remaining = Math.max(0, projectValue(p) - inSum);
   return { inSum, costs, txCosts, mfgCosts, profit: inSum - costs, remaining, tx };
+}
+
+/* ---------- مكونات عرض السعر جوه المشروع ----------
+   ربح الأجزاء = (سعر العرض − سعر الشراء) × العدد، للبنود اللي اتكتب
+   لها سعر شراء بس. مستقل عن «الربح» (المقبوض − التكاليف) ومابيغيّروش. */
+function quoteById(id){ return id ? (db.quotes || []).find(q => q.id === id) || null : null; }
+
+function projectOfQuote(qid){
+  return qid ? db.projects.find(p => p.quoteId === qid) || null : null;
+}
+
+function partsStats(p){
+  const parts = (p && p.parts) || [];
+  let saleTotal = 0, buyTotal = 0, saleOfPriced = 0, priced = 0;
+  parts.forEach(it => {
+    const q = +it.qty || 0;
+    saleTotal += q * (+it.price || 0);
+    if (it.buyPrice !== null && it.buyPrice !== undefined) {
+      priced++;
+      buyTotal += q * (+it.buyPrice || 0);
+      saleOfPriced += q * (+it.price || 0);
+    }
+  });
+  return { count: parts.length, priced, saleTotal, buyTotal, saleOfPriced,
+           profit: saleOfPriced - buyTotal };
+}
+
+/* نسخة من بنود العرض. لو المشروع كان فيه بنود قبل كده، سعر الشراء
+   بيتنقل للبند اللي بنفس الاسم عشان التحديث مايضيّعش اللي اتكتب. */
+function partsFromQuote(q, oldParts){
+  const pool = (oldParts || []).slice();
+  return (q.items || [])
+    .filter(it => String(it.name || '').trim() || (+it.qty) || (+it.price))
+    .map(it => {
+      const name = String(it.name || '').trim();
+      const i = pool.findIndex(o => String(o.name || '').trim() === name);
+      const old = i >= 0 ? pool.splice(i, 1)[0] : null;
+      return {
+        id: old ? old.id : uid(),
+        name,
+        qty: +it.qty || 0,
+        price: +it.price || 0,
+        buyPrice: old && old.buyPrice !== undefined ? old.buyPrice : null
+      };
+    });
 }
 
 function totals(){
@@ -5072,6 +5172,7 @@ function renderProjectDetailPage(){
   }
 
   const s = projectStats(pid);
+  const ps = partsStats(p);
   const additions = p.additions || [];
   const mfg = p.manufacturing || [];
 
@@ -5139,6 +5240,12 @@ function renderProjectDetailPage(){
       miniStat('التكاليف', dfmt(s.costs),     'red') +
       miniStat('الربح',    dfmt(s.profit),    'yellow') +
       miniStat('المتبقي',  dfmt(s.remaining), 'blue') +
+      ((p.parts || []).length
+        ? '<div class="stat-card is-' + (ps.profit < 0 ? 'red' : 'green') + '" id="partsProfitCard">' +
+            '<div class="stat-head"><span class="stat-label">ربح الأجزاء</span></div>' +
+            '<div class="stat-value ' + (ps.profit < 0 ? 'red' : 'green') + '" id="partsProfitStat">' + esc(dfmt(ps.profit)) + '</div>' +
+          '</div>'
+        : '') +
     '</div>' +
 
     (additions.length
@@ -5162,6 +5269,8 @@ function renderProjectDetailPage(){
 
     tasksPanelHtml(p) +
 
+    partsPanelHtml(p) +
+
     '<div class="panel"><div class="panel-head"><h3>زيادات الشغل</h3>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-act="addition-new" data-pid="' + escAttr(pid) + '">+ زيادة شغل</button>' +
     '</div>' + additionsHtml + '</div>' +
@@ -5177,6 +5286,126 @@ function renderProjectDetailPage(){
    مراحل الشغل — ما تم عمله وما تبقى في كل مشروع
    محفوظة جوه المشروع: p.tasks = [{id, title, done, date, created}]
    ============================================================ */
+/* ============================================================
+   مكونات عرض السعر — بنود العرض المربوط وسعر الشراء الفعلي
+   ============================================================ */
+function signedDiffHtml(v, withCurrency){
+  if (numbersHidden) return esc(MASK);
+  const cls = v > 0 ? 'in' : (v < 0 ? 'out' : '');
+  // dir=ltr عشان العلامة تفضل قبل الرقم (+1,500) جوه الصفحة العربي
+  return '<span class="amount ' + cls + '" dir="ltr">' + (v > 0 ? '+' : (v < 0 ? '−' : '')) + esc(fmt(Math.abs(v))) + '</span>' +
+    (withCurrency ? ' ' + esc(currency()) : '');
+}
+
+function partRowDiff(it){
+  if (it.buyPrice === null || it.buyPrice === undefined) return null;
+  return ((+it.price || 0) - (+it.buyPrice || 0)) * (+it.qty || 0);
+}
+
+function partsSummaryHtml(p){
+  const ps = partsStats(p);
+  return '<div class="parts-sum">' +
+    '<div><span class="muted">إجمالي العرض</span><b>' + esc(dmoney(ps.saleTotal)) + '</b></div>' +
+    '<div><span class="muted">اشتريت بـ</span><b>' + esc(dmoney(ps.buyTotal)) + '</b></div>' +
+    '<div><span class="muted">ربح الأجزاء</span><b>' + signedDiffHtml(ps.profit, true) + '</b></div>' +
+  '</div>' +
+  '<div class="muted parts-note">' +
+    (ps.priced < ps.count
+      ? 'سعر الشراء مكتوب لـ ' + ps.priced + ' من ' + ps.count + ' بند — ربح الأجزاء محسوب على دول بس.'
+      : 'سعر الشراء مكتوب لكل البنود.') +
+    ' ربح الأجزاء منفصل عن «الربح» اللي فوق ومابيتخصمش منه.' +
+  '</div>';
+}
+
+function partsPanelHtml(p){
+  const parts = p.parts || [];
+  const linked = !!p.quoteId;
+  const q = quoteById(p.quoteId);
+  const pid = escAttr(p.id);
+
+  if (!linked && !parts.length) {
+    return '<div class="panel"><div class="panel-head"><h3>مكونات عرض السعر</h3>' +
+        ((db.quotes || []).length
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-act="parts-link" data-pid="' + pid + '">+ اربط عرض سعر</button>'
+          : '') +
+      '</div>' +
+      emptyState('🧾', 'مفيش عرض سعر مربوط بالمشروع ده',
+        (db.quotes || []).length
+          ? 'اربط العرض الخاص بالمشروع، وبنوده هتتنقل هنا بأسعارها، وتكتب جنب كل بند اشتريته بكام.'
+          : 'اعمل عرض سعر الأول من صفحة «عروض الأسعار»، وبعدين اربطه من هنا.') +
+    '</div>';
+  }
+
+  const head = q
+    ? 'العرض: ' + esc(q.clientName || 'عميل بدون اسم') + (q.title ? ' — ' + esc(q.title) : '') +
+      (q.date ? ' · ' + esc(q.date) : '')
+    : (p.quoteId
+        ? 'عرض السعر اللي اتربط اتمسح — البنود فضلت محفوظة هنا.'
+        : 'العرض اتفك من المشروع ده — البنود فضلت محفوظة هنا.');
+
+  const zero = parts.some(it => !(+it.price));
+  const rows = parts.map((it, i) => {
+    const d = partRowDiff(it);
+    const val = (it.buyPrice === null || it.buyPrice === undefined) ? '' : it.buyPrice;
+    return '<tr>' +
+      '<td class="muted pt-idx">' + (i + 1) + '</td>' +
+      '<td class="pt-name">' + esc(it.name || '—') + '</td>' +
+      '<td class="num" data-label="العدد">' + esc(fmt(it.qty)) + '</td>' +
+      '<td class="num" data-label="سعر العرض">' + esc(dfmt(it.price)) + '</td>' +
+      '<td data-label="اشتريته بكام"><input class="parts-buy" type="number" min="0" step="any" inputmode="decimal"' +
+        ' data-part-buy="' + i + '" data-pid="' + pid + '"' +
+        (numbersHidden ? ' disabled placeholder="' + MASK + '"' : ' value="' + escAttr(val) + '" placeholder="سعر الوحدة"') +
+        ' aria-label="سعر شراء ' + escAttr(it.name || ('البند ' + (i + 1))) + '"></td>' +
+      '<td class="num" data-label="وفّرت" id="partDiff' + i + '">' + (d === null ? '<span class="muted">—</span>' : signedDiffHtml(d)) + '</td>' +
+    '</tr>';
+  }).join('');
+
+  return '<div class="panel"><div class="panel-head"><h3>مكونات عرض السعر</h3><div class="panel-actions">' +
+      (q ? '<button type="button" class="btn btn-ghost btn-sm" data-act="parts-sync" data-pid="' + pid + '" title="ينقل أي تعديل في العرض (أسماء، أعداد، أسعار) ويسيب أسعار الشراء">↻ حدّث من العرض</button>' : '') +
+      '<button type="button" class="btn btn-ghost btn-sm" data-act="parts-link" data-pid="' + pid + '">غيّر العرض</button>' +
+      '<button type="button" class="btn btn-danger btn-sm" data-act="parts-unlink" data-pid="' + pid + '">فك الربط</button>' +
+    '</div></div>' +
+    '<div class="muted parts-note" style="margin-top:0">' + head + '</div>' +
+    (zero
+      ? '<div class="parts-warn" role="note">فيه بنود سعرها في العرض صفر (زي العروض اللي جاية من Smart Ladder Delta من غير أسعار). اكتب الأسعار في عرض السعر واضغط «↻ حدّث من العرض».</div>'
+      : '') +
+    (numbersHidden
+      ? '<div class="muted parts-note">الأرقام مخفية — شغّل «إظهار الأرقام» فوق عشان تكتب أسعار الشراء.</div>'
+      : '') +
+    '<div class="table-wrap"><table class="parts-table">' +
+      '<caption class="sr-only">مكونات عرض السعر وسعر الشراء</caption>' +
+      '<thead><tr>' +
+        '<th scope="col" style="width:40px">#</th>' +
+        '<th scope="col">المكون</th>' +
+        '<th scope="col" style="width:70px">العدد</th>' +
+        '<th scope="col" style="width:120px">سعر العرض</th>' +
+        '<th scope="col" style="width:140px">اشتريته بكام (للوحدة)</th>' +
+        '<th scope="col" style="width:120px">وفّرت في البند</th>' +
+      '</tr></thead>' +
+      '<tbody>' + rows + '</tbody>' +
+    '</table></div>' +
+    '<div id="partsSummary">' + partsSummaryHtml(p) + '</div>' +
+  '</div>';
+}
+
+/* تحديث الأرقام في مكانها وانت بتكتب (من غير إعادة رسم الصفحة كلها
+   عشان المؤشر مايخرجش من الخانة). */
+function refreshPartsNumbers(p, i){
+  const it = (p.parts || [])[i];
+  const cell = byId('partDiff' + i);
+  if (it && cell) {
+    const d = partRowDiff(it);
+    cell.innerHTML = d === null ? '<span class="muted">—</span>' : signedDiffHtml(d);
+  }
+  setHtml('partsSummary', partsSummaryHtml(p));
+  const ps = partsStats(p);
+  const tone = ps.profit < 0 ? 'red' : 'green';
+  const card = byId('partsProfitCard');
+  if (card) card.className = 'stat-card is-' + tone;
+  const st = byId('partsProfitStat');
+  if (st) { st.className = 'stat-value ' + tone; st.textContent = dfmt(ps.profit); }
+}
+
 function taskStats(p){
   const tasks = p.tasks || [];
   const done  = tasks.filter(t => t.done).length;
@@ -5867,6 +6096,129 @@ Actions['addition-del'] = async function(el){
   renderUI();
   Data.save().catch(handleSaveError);
   Actions['project-open']({ dataset:{ id:pid } });
+};
+
+/* ---------- ربط عرض السعر بالمشروع ---------- */
+function quoteOptionLabel(q){
+  const other = projectOfQuote(q.id);
+  return (q.clientName || 'عميل بدون اسم') + (q.title ? ' — ' + q.title : '') +
+    (q.date ? ' · ' + q.date : '') + ' · ' + (q.items || []).length + ' بند' +
+    (other ? ' (مربوط بـ ' + (other.name || 'مشروع') + ')' : '');
+}
+
+/* من صفحة المشروع: اختار العرض */
+Actions['parts-link'] = function(el){
+  const p = projectById(el.dataset.pid);
+  if (!p) return;
+  const client = String(p.clientName || '').trim();
+  const quotes = (db.quotes || []).slice().sort((a, b) => {
+    const am = client && String(a.clientName || '').trim() === client ? 1 : 0;
+    const bm = client && String(b.clientName || '').trim() === client ? 1 : 0;
+    if (am !== bm) return bm - am;                 // عروض نفس العميل الأول
+    return (b.created || 0) - (a.created || 0);
+  });
+  if (!quotes.length) { Toast.warn('مفيش عروض أسعار لسه.'); return; }
+  Modal.open('اربط عرض سعر بـ ' + esc(p.name),
+    '<div class="form-grid">' +
+      '<div class="field span-2"><label for="fLinkQuote">العرض الخاص بالمشروع ده</label>' +
+        '<select id="fLinkQuote">' + quotes.map(q =>
+          '<option value="' + escAttr(q.id) + '"' + (q.id === p.quoteId ? ' selected' : '') + '>' +
+            esc(quoteOptionLabel(q)) + '</option>').join('') +
+        '</select></div>' +
+    '</div>' +
+    '<p class="muted" style="margin:12px 0 0">بنود العرض هتتنقل للمشروع بأعدادها وأسعارها، وجنب كل بند هتكتب اشتريته بكام.</p>' +
+    '<div class="form-actions">' +
+      '<button type="button" class="btn btn-primary" data-act="parts-link-save" data-pid="' + escAttr(p.id) + '">اربط وانقل البنود</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="project-open" data-id="' + escAttr(p.id) + '">رجوع</button>' +
+    '</div>');
+};
+
+/* من قايمة عروض الأسعار: اختار المشروع */
+Actions['quote-link'] = function(el){
+  const q = quoteById(el.dataset.id);
+  if (!q) return;
+  if (!db.projects.length) { Toast.warn('مفيش مشاريع لسه. اعمل المشروع الأول.'); return; }
+  const client = String(q.clientName || '').trim();
+  const linked = projectOfQuote(q.id);
+  const projects = db.projects.slice().sort((a, b) => {
+    const am = client && String(a.clientName || '').trim() === client ? 1 : 0;
+    const bm = client && String(b.clientName || '').trim() === client ? 1 : 0;
+    return bm - am;
+  });
+  Modal.open('اربط العرض بمشروع',
+    '<div class="form-grid">' +
+      '<div class="field span-2"><label for="fLinkProject">المشروع</label>' +
+        '<select id="fLinkProject">' + projects.map(p => {
+          const other = p.quoteId && p.quoteId !== q.id ? quoteById(p.quoteId) : null;
+          return '<option value="' + escAttr(p.id) + '"' + (linked && linked.id === p.id ? ' selected' : '') + '>' +
+            esc((p.name || 'مشروع') + (p.clientName ? ' — ' + p.clientName : '') +
+                (other ? ' (مربوط بعرض تاني)' : '')) + '</option>';
+        }).join('') +
+        '</select></div>' +
+    '</div>' +
+    '<p class="muted" style="margin:12px 0 0">العرض: ' + esc(quoteOptionLabel(q)) + '</p>' +
+    '<div class="form-actions">' +
+      '<button type="button" class="btn btn-primary" data-act="parts-link-save" data-qid="' + escAttr(q.id) + '">اربط وانقل البنود</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="modal-close">قفل</button>' +
+    '</div>');
+};
+
+Actions['parts-link-save'] = async function(el){
+  const pid = el.dataset.pid || (byId('fLinkProject') ? byId('fLinkProject').value : '');
+  const qid = el.dataset.qid || (byId('fLinkQuote') ? byId('fLinkQuote').value : '');
+  const p = projectById(pid);
+  const q = quoteById(qid);
+  if (!p || !q) { Toast.warn('اختار المشروع والعرض.'); return; }
+
+  if (p.quoteId === q.id) {               // نفس العرض: تحديث بس
+    p.parts = partsFromQuote(q, p.parts);
+  } else {
+    const other = projectOfQuote(q.id);
+    const msgs = [];
+    if ((p.parts || []).length) msgs.push('بنود المشروع الحالية هتتبدل ببنود العرض ده (سعر الشراء بيتنقل للبند اللي بنفس الاسم).');
+    if (other) msgs.push('العرض ده مربوط بمشروع «' + (other.name || '') + '» وهيتفك منه (بنوده تفضل هناك).');
+    if (msgs.length) {
+      const ok = await confirmAction({ title:'ربط العرض بالمشروع', message: msgs.join(' '), confirmLabel:'اربط' });
+      if (!ok) return;
+    }
+    if (other) other.quoteId = '';
+    p.quoteId = q.id;
+    p.parts = partsFromQuote(q, p.parts);
+  }
+  Data.logActivity('update', 'ربط عرض سعر ' + (q.clientName || '') + ' بمشروع ' + p.name);
+  renderUI();
+  Data.save().catch(handleSaveError);
+  Actions['project-open']({ dataset:{ id:p.id } });
+  Toast.ok('اتربط العرض، واتنقل ' + p.parts.length + ' بند للمشروع');
+};
+
+Actions['parts-sync'] = function(el){
+  const p = projectById(el.dataset.pid);
+  const q = p && quoteById(p.quoteId);
+  if (!q) { Toast.warn('العرض المربوط مش موجود.'); return; }
+  p.parts = partsFromQuote(q, p.parts);
+  Data.logActivity('update', 'تحديث مكونات ' + p.name + ' من عرض السعر');
+  renderUI();
+  Data.save().catch(handleSaveError);
+  Actions['project-open']({ dataset:{ id:p.id } });
+  Toast.ok('اتحدثت البنود من العرض');
+};
+
+Actions['parts-unlink'] = async function(el){
+  const p = projectById(el.dataset.pid);
+  if (!p) return;
+  const ok = await confirmAction({
+    title:'فك ربط عرض السعر',
+    message:'البنود وأسعار الشراء اللي كتبتها هتتشال من المشروع. عرض السعر نفسه مش هيتمسح.',
+    confirmLabel:'فك الربط'
+  });
+  if (!ok) return;
+  p.quoteId = '';
+  p.parts = [];
+  Data.logActivity('update', 'فك ربط عرض السعر من ' + p.name);
+  renderUI();
+  Data.save().catch(handleSaveError);
+  Actions['project-open']({ dataset:{ id:p.id } });
 };
 
 /* ---------- مراحل الشغل: ما تم وما تبقى ---------- */
@@ -7190,6 +7542,19 @@ function initEventDelegation(){
         cell.textContent = fmt((+currentDraft.items[idx].qty || 0) * (+currentDraft.items[idx].price || 0));
       }
       refreshDraftTotals();
+      return;
+    }
+
+    // سعر الشراء الفعلي لبند من مكونات عرض السعر في المشروع
+    if (el.dataset.partBuy !== undefined) {
+      const p = projectById(el.dataset.pid);
+      const it = p && (p.parts || [])[+el.dataset.partBuy];
+      if (!it) return;
+      const raw = String(el.value).trim();
+      const v = Number(raw);
+      it.buyPrice = (raw === '' || !Number.isFinite(v) || v < 0) ? null : v;
+      refreshPartsNumbers(p, +el.dataset.partBuy);
+      Data.save().catch(handleSaveError);     // الحفظ متأخر شوية (debounce) فمابيكتبش مع كل حرف
       return;
     }
 
