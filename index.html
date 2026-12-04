@@ -579,6 +579,37 @@ td .btn{margin-inline-end:var(--sp-1)}
 .quote-project{color:var(--accent-hi);text-decoration:none;white-space:nowrap}
 .quote-project:hover{text-decoration:underline;text-underline-offset:3px}
 
+/* لستات الأسعار */
+.pl-search-panel{position:relative}
+.pl-search-row{display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap}
+#plSearch{flex:1 1 260px;min-width:0;font-size:16px;padding:12px 14px}
+.pl-custom{display:flex;align-items:center;gap:var(--sp-2);font-size:13px;color:var(--muted);white-space:nowrap}
+.pl-custom input{width:78px;text-align:center}
+.pl-count{font-size:12.5px;margin:var(--sp-3) 0 var(--sp-2)}
+.pl-results{display:flex;flex-direction:column;gap:var(--sp-3)}
+.pl-item{border:1px solid var(--line-soft);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);background:var(--panel-2)}
+.pl-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--sp-3)}
+.pl-name{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pl-name b{font-size:15px;overflow-wrap:anywhere}
+.pl-name .badge{align-self:flex-start;margin-top:4px}
+.pl-desc{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.pl-list{display:flex;flex-direction:column;align-items:flex-end;text-align:end;flex-shrink:0}
+.pl-list .muted{font-size:12px}
+.pl-list b{font-size:18px;font-variant-numeric:tabular-nums}
+.pl-prices{display:flex;gap:var(--sp-5);flex-shrink:0}
+.pl-list.is-custom b{color:var(--accent-hi)}
+.pl-discs{display:grid;grid-template-columns:repeat(8,1fr);gap:var(--sp-2);margin-top:var(--sp-3)}
+.pl-d{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 4px;border-radius:var(--r-sm);background:var(--panel);border:1px solid var(--line-soft)}
+.pl-d span{font-size:12px;color:var(--muted)}
+.pl-d b{font-size:14px;font-variant-numeric:tabular-nums}
+@media (max-width:1100px){.pl-discs{grid-template-columns:repeat(4,1fr)}}
+.pl-upload{cursor:pointer}
+.pl-preview td{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:640px){
+  .pl-head{flex-direction:column}
+  .pl-list{align-items:flex-start;text-align:start}
+}
+
 .empty{
   text-align:center;padding:var(--sp-8) var(--sp-4);color:var(--muted);
   display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);
@@ -1146,6 +1177,8 @@ select{
       <div class="nav-group-title">المستندات</div>
       <button type="button" class="nav-btn" data-page="quotes">
         <span class="nav-icon" aria-hidden="true">🧾</span><span>عروض الأسعار</span><span class="nav-badge"></span></button>
+      <button type="button" class="nav-btn" data-page="pricelists">
+        <span class="nav-icon" aria-hidden="true">🏷️</span><span>لستات الأسعار</span></button>
       <button type="button" class="nav-btn" data-page="invoices">
         <span class="nav-icon" aria-hidden="true">📃</span><span>الفواتير</span><span class="nav-badge"></span></button>
       <button type="button" class="nav-btn" data-page="extInvoices">
@@ -1216,6 +1249,7 @@ select{
           <div class="page-head-actions">
             <button type="button" class="btn btn-primary" data-act="project-new">+ مشروع جديد</button>
             <button type="button" class="btn btn-ghost" data-act="tx-new">+ حركة</button>
+            <button type="button" class="btn btn-ghost" data-act="go-page" data-page="pricelists">🏷️ لستات الأسعار</button>
           </div>
         </div>
 
@@ -1488,6 +1522,15 @@ select{
           </div>
         </div>
         <div id="quotesList"></div>
+      </section>
+
+      <!-- ===== لستات الأسعار ===== -->
+      <section class="page" id="page-pricelists" aria-labelledby="h-pricelists">
+        <div class="page-head">
+          <div><h2 id="h-pricelists">لستات الأسعار</h2>
+            <p class="page-sub">ارفع إكسلات الأسعار، واكتب اسم الصنف تلاقي سعره في اللستة وبعد كل خصم</p></div>
+        </div>
+        <div id="pricelistsBody"></div>
       </section>
 
       <!-- ===== الفواتير ===== -->
@@ -8322,6 +8365,430 @@ const DeltaPrices = (function(){
 
   return { search, discount, setDiscount, net, close };
 })();
+
+/* ============================================================
+   لستات الأسعار — رفع إكسلات الأسعار والبحث فيها بالخصومات
+   ------------------------------------------------------------
+   اللستات مش في المستند الرئيسي (engineer_accounts/main) عشان
+   حجمها كبير وهو محدود بـ 1 ميجا. كل لستة في مستندات لوحدها:
+     engineer_pricelists/index        = { lists:[{id,name,fileName,count,chunks,created}] }
+     engineer_pricelists/<id>_<n>     = { rows:[[code, desc, price], ...] }
+   ومعاهم لستة دلتا المدمجة في الكود (DELTA_PRICES).
+   ============================================================ */
+const PriceLists = (function(){
+  const COL = 'engineer_pricelists';
+  const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+  const DISCOUNTS = [10, 20, 25, 30, 35, 40, 45, 50];
+  const CHUNK_BYTES = 600 * 1024;
+  const CUSTOM_KEY = 'priceListCustomDisc';
+
+  let lists = [];          // المرفوعة: {id,name,fileName,count,chunks,created}
+  let rows = [];           // كل الأصناف: {code, desc, price, list, hay}
+  let loaded = false, loading = null, loadError = '';
+  let query = '';
+  let pending = null;      // الملف اللي بيترفع: {fileName, sheets:{name:[[...]]}, sheet, headerRow, nameCols, priceCol}
+
+  function fs(){ return firebase.firestore(); }
+  function col(){ return fs().collection(COL); }
+
+  /* ---------- البحث: تطبيع العربي والإنجليزي ---------- */
+  function norm(s){
+    return String(s == null ? '' : s).toLowerCase()
+      .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+      .replace(/[ً-ْـ]/g, '');
+  }
+  function hayOf(code, desc){
+    const n = norm(code + ' ' + desc);
+    return n + ' ' + n.replace(/[^a-z0-9؀-ۿ]+/g, '');
+  }
+  function addRows(list, arr){
+    arr.forEach(r => {
+      const code = String(r[0] || '').trim(), desc = String(r[1] || '').trim(), price = +r[2] || 0;
+      if (!code && !desc) return;
+      rows.push({ code, desc, price, list, hay: hayOf(code, desc) });
+    });
+  }
+
+  function search(q, limit){
+    const toks = norm(q).split(/[\s,،]+/).filter(Boolean);
+    if (!toks.length) return [];
+    const compact = norm(q).replace(/[^a-z0-9؀-ۿ]+/g, '');
+    const out = [];
+    for (const r of rows) {
+      if (!toks.every(t => r.hay.includes(t))) continue;
+      const c = norm(r.code);
+      let score = 0;
+      if (compact && c.replace(/[^a-z0-9؀-ۿ]+/g, '') === compact) score += 100;
+      else if (compact && c.replace(/[^a-z0-9؀-ۿ]+/g, '').startsWith(compact)) score += 50;
+      toks.forEach(t => { if (c.includes(t)) score += 10; });
+      out.push({ r, score });
+    }
+    out.sort((a, b) => b.score - a.score || a.r.code.localeCompare(b.r.code));
+    return { total: out.length, items: out.slice(0, limit || 60).map(x => x.r) };
+  }
+
+  /* ---------- التحميل من Firestore ---------- */
+  function load(force){
+    if (loaded && !force) return Promise.resolve();
+    if (loading) return loading;
+    loading = (async () => {
+      const next = [];
+      try {
+        const snap = await col().doc('index').get();
+        const meta = (snap.exists && Array.isArray((snap.data() || {}).lists)) ? snap.data().lists : [];
+        const all = await Promise.all(meta.map(async m => {
+          const parts = await Promise.all(Array.from({ length: Math.max(1, +m.chunks || 1) }, (_, i) =>
+            col().doc(m.id + '_' + i).get()));
+          return { m, rows: parts.flatMap(p => p.exists ? ((p.data() || {}).rows || []) : []) };
+        }));
+        rows = [];
+        all.forEach(x => { next.push(x.m); addRows(x.m.name, x.rows.map(unpackRow)); });
+        loadError = '';
+      } catch(e){
+        console.error('Price lists load', e);
+        rows = [];
+        loadError = (e && e.code === 'permission-denied') ? 'rules' : 'net';
+      }
+      lists = next;
+      if (typeof DELTA_PRICES !== 'undefined') {
+        addRows('دلتا ' + (typeof DELTA_PRICES_DATE !== 'undefined' ? DELTA_PRICES_DATE : ''),
+          DELTA_PRICES.map(r => [r[0], r[1], r[2]]));
+      }
+      loaded = true;
+    })().finally(() => { loading = null; });
+    return loading;
+  }
+
+  /* Firestore مابيقبلش مصفوفة جوه مصفوفة، فكل صف بيتخزن كنص واحد */
+  function packRow(r){ return [r[0], r[1], r[2]].map(x => String(x == null ? '' : x).replace(/\u001f/g, ' ')).join('\u001f'); }
+  function unpackRow(s){ const p = String(s).split('\u001f'); return [p[0], p[1], +p[2] || 0]; }
+
+  /* ---------- قراءة الإكسل ---------- */
+  function loadXlsx(){
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = XLSX_URL;
+      s.onload = () => window.XLSX ? res(window.XLSX) : rej(new Error('xlsx'));
+      s.onerror = () => rej(new Error('xlsx'));
+      document.head.appendChild(s);
+    });
+  }
+
+  const NAME_HINT = /(code|ref|sku|model|part|cat|item|description|desc|product|name|type|الكود|كود|موديل|الصنف|صنف|اسم|البيان|بيان|وصف|الموديل|المنتج|المرجع|رقم القطعة)/i;
+  const PRICE_HINT = /(price|list|سعر|السعر|الثمن|ثمن|egp|l\.?e|جنيه|unit)/i;
+
+  function toNumber(v){
+    if (typeof v === 'number') return v;
+    const s = String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,\s]|EGP|LE|ج\.?م/gi, '');
+    const n = parseFloat(s);
+    return Number.isFinite(n) && /^-?\d/.test(s) ? n : NaN;
+  }
+
+  /* بيخمّن صف العناوين والأعمدة: العنوان اللي فيه «سعر/price» = السعر،
+     واللي فيه «كود/موديل/وصف» = اسم الصنف. */
+  function guess(grid){
+    let headerRow = 0, best = -1;
+    for (let i = 0; i < Math.min(20, grid.length); i++) {
+      const cells = (grid[i] || []).map(c => String(c == null ? '' : c).trim());
+      const text = cells.filter(c => c && isNaN(toNumber(c))).length;
+      const hint = cells.filter(c => NAME_HINT.test(c) || PRICE_HINT.test(c)).length;
+      const sc = hint * 5 + text;
+      if (text >= 2 && sc > best) { best = sc; headerRow = i; }
+    }
+    const head = (grid[headerRow] || []).map(c => String(c == null ? '' : c).trim());
+    const body = grid.slice(headerRow + 1, headerRow + 200);
+    const width = Math.max(head.length, ...body.map(r => r.length), 0);
+    const numRate = [], txtRate = [];
+    for (let c = 0; c < width; c++) {
+      let n = 0, t = 0, f = 0;
+      body.forEach(r => {
+        const v = r[c];
+        if (v === '' || v == null) return;
+        f++;
+        if (!isNaN(toNumber(v)) && toNumber(v) > 0) n++; else t++;
+      });
+      numRate[c] = f ? n / f : 0; txtRate[c] = f ? t / f : 0;
+    }
+    let priceCol = -1;
+    for (let c = width - 1; c >= 0; c--) if (PRICE_HINT.test(head[c] || '') && numRate[c] > 0.5) { priceCol = c; break; }
+    if (priceCol < 0) {
+      let bestRate = 0;
+      for (let c = width - 1; c >= 0; c--) if (numRate[c] > bestRate + 0.05) { bestRate = numRate[c]; priceCol = c; }
+    }
+    let nameCols = [];
+    for (let c = 0; c < width; c++) if (c !== priceCol && NAME_HINT.test(head[c] || '') && txtRate[c] > 0.3) nameCols.push(c);
+    if (!nameCols.length) for (let c = 0; c < width; c++) if (c !== priceCol && txtRate[c] > 0.5) { nameCols.push(c); if (nameCols.length >= 2) break; }
+    return { headerRow, priceCol, nameCols: nameCols.slice(0, 3), width };
+  }
+
+  function buildRows(p){
+    const grid = p.sheets[p.sheet] || [];
+    const out = [];
+    grid.slice(p.headerRow + 1).forEach(r => {
+      const price = toNumber(r[p.priceCol]);
+      if (!(price > 0)) return;
+      const parts = p.nameCols.map(c => String(r[c] == null ? '' : r[c]).replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (!parts.length) return;
+      out.push([parts[0], parts.slice(1).join(' — ').slice(0, 300), Math.round(price * 100) / 100]);
+    });
+    return out;
+  }
+
+  /* ---------- الشاشة ---------- */
+  function fmtP(v){ return fmt(Math.round(v * 100) / 100); }
+
+  function customDisc(){
+    const v = +localStorage.getItem(CUSTOM_KEY);
+    return Number.isFinite(v) && v > 0 && v < 100 ? v : '';
+  }
+
+  function resultsHtml(){
+    if (!loaded) return '<div class="empty"><span class="empty-title">بنحمّل اللستات…</span></div>';
+    if (!query.trim()) {
+      return emptyState('🔎', 'اكتب اسم الصنف أو الكود',
+        'مثال: DVP12SE ، شاشة 7 ، ATV320 ، كونتاكتور 18. البحث في كل اللستات مرة واحدة.');
+    }
+    const res = search(query, 60);
+    if (!res.total) return emptyState('🤷', 'مفيش صنف بالاسم ده', 'جرّب جزء من الكود بس، أو كلمة تانية.');
+    const cd = customDisc();
+    const discs = DISCOUNTS.slice();
+    return '<div class="muted pl-count">' + (res.total > res.items.length
+        ? 'أول ' + res.items.length + ' من ' + res.total + ' صنف — زوّد كلمة عشان تقرّب.'
+        : res.total + ' صنف') + '</div>' +
+      '<div class="pl-results">' + res.items.map(r =>
+        '<div class="pl-item">' +
+          '<div class="pl-head">' +
+            '<div class="pl-name"><b dir="auto">' + esc(r.code) + '</b>' +
+              (r.desc ? '<span class="pl-desc" dir="auto">' + esc(r.desc) + '</span>' : '') +
+              '<span class="badge">' + esc(r.list) + '</span></div>' +
+            '<div class="pl-prices">' +
+              (cd ? '<div class="pl-list is-custom"><span class="muted">بخصم ' + esc(fmt(cd)) + '%</span><b>' + esc(money(Math.round(r.price * (1 - cd / 100) * 100) / 100)) + '</b></div>' : '') +
+              '<div class="pl-list"><span class="muted">سعر اللستة</span><b>' + esc(money(r.price)) + '</b></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pl-discs">' +
+            discs.map(d => '<div class="pl-d"><span>خصم ' + d + '%</span><b>' + esc(fmtP(r.price * (1 - d / 100))) + '</b></div>').join('') +
+          '</div>' +
+        '</div>').join('') + '</div>';
+  }
+
+  function listsHtml(){
+    const rulesMsg = loadError === 'rules'
+      ? '<div class="parts-warn" role="note">اللستات اللي بترفعها لسه مش متاحة: محتاجة خطوة واحدة في Firebase (Rules). لستة دلتا شغالة عادي.</div>'
+      : (loadError === 'net' ? '<div class="parts-warn" role="note">تعذر تحميل اللستات المرفوعة — اتأكد من النت.</div>' : '');
+    const items = lists.slice().sort((a, b) => (b.created || 0) - (a.created || 0)).map(m =>
+      '<div class="list-item">' +
+        '<div class="li-main"><div class="li-title">' + esc(m.name) + '</div>' +
+          '<div class="li-meta">' + esc(fmt(m.count)) + ' صنف · ' + esc(m.fileName || '') +
+            (m.created ? ' · ' + esc(new Date(m.created).toISOString().slice(0, 10)) : '') + '</div></div>' +
+        '<div class="li-side"><button type="button" class="btn btn-danger btn-sm" data-act="pl-delete" data-id="' + escAttr(m.id) + '">حذف</button></div>' +
+      '</div>').join('');
+    const deltaCount = typeof DELTA_PRICES !== 'undefined' ? DELTA_PRICES.length : 0;
+    return rulesMsg + items +
+      (deltaCount
+        ? '<div class="list-item"><div class="li-main"><div class="li-title">دلتا ' + esc(typeof DELTA_PRICES_DATE !== 'undefined' ? DELTA_PRICES_DATE : '') +
+          '</div><div class="li-meta">' + deltaCount + ' صنف · مدمجة في الموقع</div></div></div>'
+        : '') +
+      (!lists.length && !rulesMsg ? '<div class="muted pl-count" style="margin-top:8px">ارفع أول إكسل من زرار «+ ارفع لستة إكسل».</div>' : '');
+  }
+
+  function render(){
+    const el = byId('pricelistsBody');
+    if (!el) return;
+    if (!byId('plSearch')) {
+      el.innerHTML =
+        '<div class="panel pl-search-panel">' +
+          '<div class="pl-search-row">' +
+            '<input id="plSearch" type="search" autocomplete="off" placeholder="اكتب اسم الصنف أو الكود…" aria-label="بحث في لستات الأسعار">' +
+            '<label class="pl-custom" for="plCustom">خصم تاني %' +
+              '<input id="plCustom" type="number" min="0" max="99" step="any" inputmode="decimal" value="' + escAttr(customDisc()) + '"></label>' +
+          '</div>' +
+          '<div id="plResults"></div>' +
+        '</div>' +
+        '<div class="panel"><div class="panel-head"><h3>اللستات</h3>' +
+          '<label class="btn btn-ghost btn-sm pl-upload">+ ارفع لستة إكسل' +
+            '<input id="plFile" type="file" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' +
+        '</div><div id="plLists"></div></div>';
+      byId('plSearch').value = query;
+    }
+    setHtml('plResults', resultsHtml());
+    setHtml('plLists', loaded ? listsHtml() : '');
+    if (!loaded) load().then(() => { if (currentPage === 'pricelists') render(); });
+  }
+
+  let _t = null;
+  function onSearch(v){
+    query = v;
+    clearTimeout(_t);
+    _t = setTimeout(() => setHtml('plResults', resultsHtml()), 120);
+  }
+  function onCustom(v){
+    const n = +v;
+    if (v === '' || !(n > 0 && n < 100)) localStorage.removeItem(CUSTOM_KEY);
+    else localStorage.setItem(CUSTOM_KEY, String(n));
+    setHtml('plResults', resultsHtml());
+  }
+
+  /* ---------- الرفع ---------- */
+  async function onFile(file){
+    if (!file) return;
+    let XLSX;
+    try { XLSX = await loadXlsx(); }
+    catch(e){ Toast.err('تعذر تحميل قارئ الإكسل — اتأكد من النت.'); return; }
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const sheets = {};
+      wb.SheetNames.forEach(n => {
+        sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' })
+          .filter(r => r.some(c => String(c).trim() !== ''));
+      });
+      // أكبر شيت فيه أرقام = غالباً اللستة
+      const sheet = wb.SheetNames.slice().sort((a, b) => sheets[b].length - sheets[a].length)[0];
+      if (!sheet || !sheets[sheet].length) { Toast.warn('الملف فاضي.'); return; }
+      pending = Object.assign({ fileName: file.name, sheets, sheet,
+        name: file.name.replace(/\.(xlsx|xlsm|xls|csv)$/i, '') }, guess(sheets[sheet]));
+      openImport();
+    } catch(e){
+      console.error('xlsx read', e);
+      Toast.err('مش قادر أقرا الملف ده. اتأكد إنه إكسل (.xlsx أو .xls).');
+    }
+  }
+
+  function colLabel(i, head){
+    const letter = i < 26 ? String.fromCharCode(65 + i) : 'A' + String.fromCharCode(65 + i - 26);
+    const h = String(head[i] == null ? '' : head[i]).trim();
+    return letter + (h ? ' — ' + h.slice(0, 30) : '');
+  }
+
+  function importBody(){
+    const p = pending;
+    const grid = p.sheets[p.sheet] || [];
+    const head = grid[p.headerRow] || [];
+    const width = Math.max(head.length, ...grid.slice(p.headerRow, p.headerRow + 50).map(r => r.length), 1);
+    const opts = sel => Array.from({ length: width }, (_, i) =>
+      '<option value="' + i + '"' + (sel(i) ? ' selected' : '') + '>' + esc(colLabel(i, head)) + '</option>').join('');
+    const built = buildRows(p);
+    return '<div class="form-grid">' +
+      '<div class="field span-2"><label for="plName">اسم اللستة</label>' +
+        '<input id="plName" value="' + escAttr(p.name) + '" placeholder="مثال: شنايدر 2026"></div>' +
+      (Object.keys(p.sheets).length > 1
+        ? '<div class="field"><label for="plSheet">الشيت</label><select id="plSheet">' +
+            Object.keys(p.sheets).map(n => '<option' + (n === p.sheet ? ' selected' : '') + '>' + esc(n) + '</option>').join('') +
+          '</select></div>'
+        : '') +
+      '<div class="field"><label for="plHeader">صف العناوين</label>' +
+        '<input id="plHeader" type="number" min="1" value="' + (p.headerRow + 1) + '"></div>' +
+      '<div class="field"><label for="plPrice">عمود السعر</label><select id="plPrice">' + opts(i => i === p.priceCol) + '</select></div>' +
+      '<div class="field"><label for="plNames">أعمدة اسم الصنف (الأول = الكود)</label>' +
+        '<select id="plNames" multiple size="4">' + opts(i => p.nameCols.includes(i)) + '</select>' +
+        '<span class="hint">Ctrl + كليك عشان تختار أكتر من عمود.</span></div>' +
+    '</div>' +
+    '<div class="panel-head" style="margin-top:14px"><h3>معاينة</h3><span class="muted">' + fmt(built.length) + ' صنف هيترفع</span></div>' +
+    '<div class="table-wrap"><table class="pl-preview"><thead><tr><th>الصنف</th><th>الوصف</th><th>السعر</th></tr></thead><tbody>' +
+      (built.slice(0, 8).map(r => '<tr><td dir="auto">' + esc(r[0]) + '</td><td dir="auto">' + esc(r[1]) + '</td><td class="num">' + esc(fmt(r[2])) + '</td></tr>').join('') ||
+        '<tr><td colspan="3" class="muted">مفيش أصناف — غيّر عمود السعر أو صف العناوين.</td></tr>') +
+    '</tbody></table></div>' +
+    '<div class="form-actions">' +
+      '<button type="button" class="btn btn-primary" data-act="pl-save"' + (built.length ? '' : ' disabled') + '>ارفع اللستة</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="modal-close">إلغاء</button>' +
+    '</div>';
+  }
+
+  function openImport(){ Modal.open('رفع لستة أسعار — ' + esc(pending.fileName), importBody(), { wide: true }); }
+
+  function onImportChange(id, el){
+    if (!pending) return;
+    if (id === 'plSheet') { pending.sheet = el.value; Object.assign(pending, guess(pending.sheets[pending.sheet])); }
+    else if (id === 'plHeader') pending.headerRow = Math.max(0, (+el.value || 1) - 1);
+    else if (id === 'plPrice') pending.priceCol = +el.value;
+    else if (id === 'plNames') pending.nameCols = Array.from(el.selectedOptions).map(o => +o.value);
+    else if (id === 'plName') { pending.name = el.value; return; }
+    const keep = byId('plName') ? byId('plName').value : pending.name;
+    pending.name = keep;
+    byId('modalBody').innerHTML = importBody();
+  }
+
+  async function save(btn){
+    if (!pending) return;
+    const name = (byId('plName').value || '').trim() || pending.fileName;
+    const built = buildRows(pending);
+    if (!built.length) { Toast.warn('مفيش أصناف تترفع.'); return; }
+    const id = uid();
+    const packed = built.map(packRow);
+    const chunks = [];
+    let cur = [], bytes = 0;
+    const enc = new TextEncoder();
+    packed.forEach(s => {
+      const b = enc.encode(s).length + 4;
+      if (cur.length && bytes + b > CHUNK_BYTES) { chunks.push(cur); cur = []; bytes = 0; }
+      cur.push(s); bytes += b;
+    });
+    if (cur.length) chunks.push(cur);
+    btn.classList.add('is-loading'); btn.disabled = true;
+    try {
+      for (let i = 0; i < chunks.length; i++) await col().doc(id + '_' + i).set({ rows: chunks[i] });
+      const meta = { id, name, fileName: pending.fileName, count: built.length, chunks: chunks.length, created: Date.now() };
+      // بنضيف للفهرس من غير ما نكتب فوق اللستات التانية
+      await col().doc('index').set({ lists: firebase.firestore.FieldValue.arrayUnion(meta) }, { merge: true });
+      lists.push(meta);
+      addRows(name, built);
+      pending = null;
+      Modal.close();
+      Toast.ok('اترفعت «' + name + '»: ' + fmt(built.length) + ' صنف');
+      render();
+    } catch(e){
+      console.error('Price list save', e);
+      btn.classList.remove('is-loading'); btn.disabled = false;
+      if (e && e.code === 'permission-denied') {
+        Toast.err('Firebase رافض الحفظ: محتاج تضيف قاعدة اللستات في Rules الأول.');
+      } else {
+        Toast.err('تعذر رفع اللستة — اتأكد من النت وجرّب تاني.');
+      }
+    }
+  }
+
+  async function remove(id){
+    const m = lists.find(x => x.id === id);
+    if (!m) return;
+    const ok = await confirmAction({
+      title: 'حذف لستة أسعار',
+      message: 'هتحذف لستة «' + m.name + '» (' + fmt(m.count) + ' صنف) من الموقع. ملف الإكسل اللي عندك على الجهاز مش هيتأثر.',
+      confirmLabel: 'حذف اللستة'
+    });
+    if (!ok) return;
+    try {
+      await col().doc('index').set({ lists: firebase.firestore.FieldValue.arrayRemove(m) }, { merge: true });
+      for (let i = 0; i < (+m.chunks || 1); i++) await col().doc(m.id + '_' + i).delete();
+      lists = lists.filter(x => x.id !== id);
+      Toast.ok('اتحذفت اللستة');
+      loaded = false; render();
+    } catch(e){
+      console.error('Price list delete', e);
+      Toast.err('تعذر الحذف — اتأكد من النت.');
+    }
+  }
+
+  return { render, onSearch, onCustom, onFile, onImportChange, save, remove, search, guess, buildRows, _state: () => ({ lists, rows, loaded, loadError }) };
+})();
+
+Actions['pl-save'] = function(el){ PriceLists.save(el); };
+Actions['pl-delete'] = function(el){ PriceLists.remove(el.dataset.id); };
+Actions['go-page'] = function(el){ goToPage(el.dataset.page); };
+PAGE_RENDERERS.pricelists = PriceLists.render;
+PAGE_TITLES.pricelists = 'لستات الأسعار';
+
+document.addEventListener('input', function(e){
+  const id = e.target && e.target.id;
+  if (id === 'plSearch') PriceLists.onSearch(e.target.value);
+  else if (id === 'plCustom') PriceLists.onCustom(e.target.value);
+});
+document.addEventListener('change', function(e){
+  const id = e.target && e.target.id;
+  if (id === 'plFile') { const f = e.target.files[0]; e.target.value = ''; PriceLists.onFile(f); }
+  else if (id === 'plSheet' || id === 'plHeader' || id === 'plPrice' || id === 'plNames' || id === 'plName') PriceLists.onImportChange(id, e.target);
+});
 </script>
 <!-- DELTA-PRICES:END -->
 </body>
