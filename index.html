@@ -604,6 +604,12 @@ td .btn{margin-inline-end:var(--sp-1)}
 .pl-d b{font-size:14px;font-variant-numeric:tabular-nums}
 @media (max-width:1100px){.pl-discs{grid-template-columns:repeat(4,1fr)}}
 .pl-upload{cursor:pointer}
+.pl-search-panel{margin-bottom:var(--sp-5)}
+.pl-manage{margin-top:var(--sp-3)}
+.pl-manage summary{cursor:pointer;font-size:13px;color:var(--muted);padding:var(--sp-1) 0;width:max-content}
+.pl-manage summary:hover{color:var(--text)}
+.pl-manage[open] summary{margin-bottom:var(--sp-2)}
+#plResults:empty{display:none}
 .pl-preview td{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:640px){
   .pl-head{flex-direction:column}
@@ -1177,8 +1183,6 @@ select{
       <div class="nav-group-title">المستندات</div>
       <button type="button" class="nav-btn" data-page="quotes">
         <span class="nav-icon" aria-hidden="true">🧾</span><span>عروض الأسعار</span><span class="nav-badge"></span></button>
-      <button type="button" class="nav-btn" data-page="pricelists">
-        <span class="nav-icon" aria-hidden="true">🏷️</span><span>لستات الأسعار</span></button>
       <button type="button" class="nav-btn" data-page="invoices">
         <span class="nav-icon" aria-hidden="true">📃</span><span>الفواتير</span><span class="nav-badge"></span></button>
       <button type="button" class="nav-btn" data-page="extInvoices">
@@ -1249,9 +1253,10 @@ select{
           <div class="page-head-actions">
             <button type="button" class="btn btn-primary" data-act="project-new">+ مشروع جديد</button>
             <button type="button" class="btn btn-ghost" data-act="tx-new">+ حركة</button>
-            <button type="button" class="btn btn-ghost" data-act="go-page" data-page="pricelists">🏷️ لستات الأسعار</button>
           </div>
         </div>
+
+        <div id="pricelistsBody"></div>
 
         <div class="stat-grid">
           <div class="stat-card is-violet">
@@ -1522,15 +1527,6 @@ select{
           </div>
         </div>
         <div id="quotesList"></div>
-      </section>
-
-      <!-- ===== لستات الأسعار ===== -->
-      <section class="page" id="page-pricelists" aria-labelledby="h-pricelists">
-        <div class="page-head">
-          <div><h2 id="h-pricelists">لستات الأسعار</h2>
-            <p class="page-sub">ارفع إكسلات الأسعار، واكتب اسم الصنف تلاقي سعره في اللستة وبعد كل خصم</p></div>
-        </div>
-        <div id="pricelistsBody"></div>
       </section>
 
       <!-- ===== الفواتير ===== -->
@@ -8545,10 +8541,7 @@ const PriceLists = (function(){
 
   function resultsHtml(){
     if (!loaded) return '<div class="empty"><span class="empty-title">بنحمّل اللستات…</span></div>';
-    if (!query.trim()) {
-      return emptyState('🔎', 'اكتب اسم الصنف أو الكود',
-        'مثال: DVP12SE ، شاشة 7 ، ATV320 ، كونتاكتور 18. البحث في كل اللستات مرة واحدة.');
-    }
+    if (!query.trim()) return '';
     const res = search(query, 60);
     if (!res.total) return emptyState('🤷', 'مفيش صنف بالاسم ده', 'جرّب جزء من الكود بس، أو كلمة تانية.');
     const cd = customDisc();
@@ -8599,22 +8592,25 @@ const PriceLists = (function(){
     if (!byId('plSearch')) {
       el.innerHTML =
         '<div class="panel pl-search-panel">' +
+          '<div class="panel-head"><h3>🏷️ لستات الأسعار</h3>' +
+            '<div class="panel-actions">' +
+              '<label class="btn btn-ghost btn-sm pl-upload">+ ارفع لستة إكسل' +
+                '<input id="plFile" type="file" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' +
+            '</div></div>' +
           '<div class="pl-search-row">' +
             '<input id="plSearch" type="search" autocomplete="off" placeholder="اكتب اسم الصنف أو الكود…" aria-label="بحث في لستات الأسعار">' +
             '<label class="pl-custom" for="plCustom">خصم تاني %' +
               '<input id="plCustom" type="number" min="0" max="99" step="any" inputmode="decimal" value="' + escAttr(customDisc()) + '"></label>' +
           '</div>' +
           '<div id="plResults"></div>' +
-        '</div>' +
-        '<div class="panel"><div class="panel-head"><h3>اللستات</h3>' +
-          '<label class="btn btn-ghost btn-sm pl-upload">+ ارفع لستة إكسل' +
-            '<input id="plFile" type="file" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' +
-        '</div><div id="plLists"></div></div>';
+          '<details class="pl-manage"><summary id="plSummary">اللستات المرفوعة</summary><div id="plLists"></div></details>' +
+        '</div>';
       byId('plSearch').value = query;
     }
     setHtml('plResults', resultsHtml());
     setHtml('plLists', loaded ? listsHtml() : '');
-    if (!loaded) load().then(() => { if (currentPage === 'pricelists') render(); });
+    setText('plSummary', 'اللستات المرفوعة' + (loaded ? ' (' + (lists.length + (typeof DELTA_PRICES !== 'undefined' ? 1 : 0)) + ')' : ''));
+    if (!loaded) load().then(() => { if (currentPage === 'dashboard') render(); });
   }
 
   let _t = null;
@@ -8775,9 +8771,10 @@ const PriceLists = (function(){
 
 Actions['pl-save'] = function(el){ PriceLists.save(el); };
 Actions['pl-delete'] = function(el){ PriceLists.remove(el.dataset.id); };
-Actions['go-page'] = function(el){ goToPage(el.dataset.page); };
-PAGE_RENDERERS.pricelists = PriceLists.render;
-PAGE_TITLES.pricelists = 'لستات الأسعار';
+PAGE_RENDERERS.dashboard = (function(orig){
+  return function(){ orig(); PriceLists.render(); };
+})(PAGE_RENDERERS.dashboard);
+if (typeof currentPage !== 'undefined' && currentPage === 'dashboard') PriceLists.render();
 
 document.addEventListener('input', function(e){
   const id = e.target && e.target.id;
