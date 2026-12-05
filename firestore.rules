@@ -40,6 +40,12 @@ service cloud.firestore {
       allow read, write: if request.auth != null;
     }
 
+    // ---------- مرفقات (صور التحويلات والفواتير) ----------
+    // كل صورة في مستند لوحده عشان المستند الرئيسي محدود بـ 1 ميجا.
+    match /engineer_files/{doc} {
+      allow read, write: if request.auth != null;
+    }
+
     // ---------- كل حاجة تانية ممنوعة ----------
     match /{document=**} {
       allow read, write: if false;

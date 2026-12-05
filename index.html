@@ -616,6 +616,38 @@ td .btn{margin-inline-end:var(--sp-1)}
   .pl-list{align-items:flex-start;text-align:start}
 }
 
+/* حساب المورد */
+.link-btn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:start}
+.link-btn:hover{color:var(--accent-hi);text-decoration:underline;text-underline-offset:3px}
+.sup-due-label{font-size:12px;color:var(--muted)}
+.sup-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-3);margin-bottom:var(--sp-4)}
+.sup-stat{background:var(--panel-2);border:1px solid var(--line-soft);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);display:flex;flex-direction:column;gap:2px}
+.sup-stat span{font-size:12.5px;color:var(--muted)}
+.sup-stat b{font-size:19px;font-variant-numeric:tabular-nums}
+.sup-stat.is-owed{border-color:color-mix(in srgb,var(--red) 45%,transparent);background:var(--red-tint)}
+.sup-stat.is-owed b{color:var(--red)}
+.sup-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center;margin-bottom:var(--sp-4)}
+.sup-phone{margin-inline-start:auto;font-size:13px}
+.sup-table td.num,.sup-table th.num{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sup-table .nowrap{white-space:nowrap}
+.sup-desc{font-size:12.5px;color:var(--muted);margin-top:2px}
+.sup-opening td{color:var(--muted)}
+@media (max-width:640px){
+  .sup-stats{grid-template-columns:1fr 1fr}
+  .sup-stat.is-due{grid-column:1/-1}
+  .sup-phone{margin-inline-start:0}
+  .sup-table thead{display:none}
+  .sup-table,.sup-table tbody,.sup-table tr,.sup-table td{display:block;width:100%;min-width:0}
+  .sup-table tr{border:1px solid var(--line-soft);border-radius:var(--r-md);padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--panel-2)}
+  .sup-table td{border:0;padding:3px 0;text-align:start}
+  .sup-table td[data-l]{display:flex;justify-content:space-between;gap:var(--sp-3)}
+  .sup-table td[data-l]::before{content:attr(data-l);color:var(--muted);font-size:12.5px}
+  .sup-table td.sup-empty{display:none}
+  .sup-table .sup-date{font-size:12.5px;color:var(--muted)}
+  .sup-table .sup-btns,.sup-table .sup-file{display:inline-block;width:auto;margin-top:var(--sp-2)}
+  .sup-table-wrap{overflow:visible}
+}
+
 .empty{
   text-align:center;padding:var(--sp-8) var(--sp-4);color:var(--muted);
   display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);
@@ -4218,7 +4250,7 @@ function totals(){
                        .reduce((a, t) => a + (+t.amount || 0), 0);
   const outgoing = txOutgoing + allManufacturingPaidTotal();
   const receivable = db.projects.reduce((a, p) => a + projectStats(p.id).remaining, 0);
-  const payable = db.suppliers.reduce((a, s) => a + (+s.balance || 0), 0);
+  const payable = db.suppliers.reduce((a, s) => a + (typeof supplierDue === 'function' ? supplierDue(s) : (+s.balance || 0)), 0);
   return {
     incoming, outgoing,
     balance: incoming - outgoing,
@@ -4567,12 +4599,18 @@ function renderContacts(kind){
   el.innerHTML = arr.map(x =>
     '<div class="list-item">' +
       '<div class="li-main">' +
-        '<div class="li-title">' + esc(x.name) + '</div>' +
+        '<div class="li-title">' + (kind === 'supplier'
+          ? '<button type="button" class="link-btn" data-act="sup-open" data-sid="' + escAttr(x.id) + '">' + esc(x.name) + '</button>'
+          : esc(x.name)) + '</div>' +
         '<div class="li-meta">' + esc(x.phone || 'بدون هاتف') +
           (x.notes ? ' · ' + esc(x.notes) : '') + '</div>' +
       '</div>' +
       '<div class="li-side">' +
-        '<span class="amount ' + (kind === 'client' ? 'in' : 'out') + '">' + esc(dmoney(x.balance || 0)) + '</span>' +
+        (kind === 'supplier'
+          ? '<span class="sup-due-label">' + (supplierDue(x) < 0 ? 'ليك عنده' : 'الباقي ليه') + '</span>' +
+            '<span class="amount out">' + esc(dmoney(Math.abs(supplierDue(x)))) + '</span>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-act="sup-open" data-sid="' + escAttr(x.id) + '">📒 الحساب</button>'
+          : '<span class="amount in">' + esc(dmoney(x.balance || 0)) + '</span>') +
         '<button type="button" class="btn btn-ghost btn-sm" data-act="contact-edit" data-kind="' + kind + '" data-id="' + escAttr(x.id) + '">تعديل</button>' +
         '<button type="button" class="btn btn-danger btn-sm" data-act="contact-del" data-kind="' + kind + '" data-id="' + escAttr(x.id) + '">حذف</button>' +
       '</div>' +
@@ -8785,6 +8823,357 @@ document.addEventListener('change', function(e){
   const id = e.target && e.target.id;
   if (id === 'plFile') { const f = e.target.files[0]; e.target.value = ''; PriceLists.onFile(f); }
   else if (id === 'plSheet' || id === 'plHeader' || id === 'plPrice' || id === 'plNames' || id === 'plName') PriceLists.onImportChange(id, e.target);
+});
+
+/* ============================================================
+   حساب المورد — فواتير آجل ودفعات بتاريخ ومرفق
+   ------------------------------------------------------------
+   الحركات بتتخزن جوه المورد نفسه (s.ledger) مش في مصفوفة جديدة
+   في أول المستند، عشان أي جهاز لسه فاتح نسخة قديمة من الموقع
+   يحفظ المورد زي ما هو ومايمسحهاش.
+     s.ledger = [{id, kind:'bill'|'pay', amount, date, desc,
+                  projectId, method, accountId, acctTxId,
+                  fileId, fileName, fileType, txId, created}]
+   فاتورة الآجل بتعمل كمان حركة «بضاعة / مشتريات» عادية
+   (t.supplierId و t.supplierEntryId) عشان تتحسب على المشروع
+   على طول. الدفعة مابتعملش حركة مشروع (التكلفة اتحسبت مع
+   الفاتورة)، بس لو اخترت «دفعت من حساب» بتسحب من الحساب ده.
+   الصور والفواتير PDF في كوليكشن لوحده engineer_files عشان
+   المستند الرئيسي محدود بـ 1 ميجا.
+   ============================================================ */
+const FileStore = (function(){
+  const COL = 'engineer_files';
+  const PDF_MAX = 700 * 1024;
+  const cache = {};
+  function col(){ return firebase.firestore().collection(COL); }
+
+  function readAsDataUrl(file){
+    return new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onerror = () => rej(new Error('تعذر قراءة الملف.'));
+      r.onload = e => res(e.target.result);
+      r.readAsDataURL(file);
+    });
+  }
+
+  async function put(file){
+    let data, type;
+    if (/^image\//.test(file.type)) {
+      data = await compressImage(file, { maxDim: 1600, quality: 0.72, maxBytes: 380000 });
+      type = 'image';
+    } else if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+      if (file.size > PDF_MAX) throw new Error('ملف الـ PDF أكبر من 700 كيلو. صوّره صورة بدل كده.');
+      data = await readAsDataUrl(file);
+      type = 'pdf';
+    } else {
+      throw new Error('الملف لازم يكون صورة أو PDF.');
+    }
+    const id = uid();
+    try {
+      await col().doc(id).set({ data, name: file.name, type, created: Date.now() });
+    } catch(e){
+      if (e && e.code === 'permission-denied') {
+        throw new Error('Firebase رافض حفظ المرفق: محتاج تضيف قاعدة engineer_files في Rules الأول. شيل المرفق واحفظ من غيره، أو ضيف القاعدة.');
+      }
+      throw new Error('تعذر رفع المرفق — اتأكد من النت.');
+    }
+    cache[id] = data;
+    return { id, name: file.name, type };
+  }
+
+  async function get(id){
+    if (cache[id]) return cache[id];
+    const snap = await col().doc(id).get();
+    if (!snap.exists) throw new Error('المرفق مش موجود.');
+    return (cache[id] = snap.data().data);
+  }
+
+  async function open(id, type, name){
+    try {
+      Toast.ok('بيفتح المرفق…');
+      const data = await get(id);
+      if (type === 'pdf') {
+        const bin = atob(data.split(',')[1]);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' }));
+        window.open(url, '_blank', 'noopener');
+      } else {
+        openLightbox(data, name || 'المرفق');
+      }
+    } catch(e){
+      Toast.err(e && e.code === 'permission-denied'
+        ? 'Firebase رافض فتح المرفق: محتاج قاعدة engineer_files في Rules.'
+        : (e.message || 'تعذر فتح المرفق.'));
+    }
+  }
+
+  function remove(id){ return col().doc(id).delete().catch(() => {}); }
+
+  return { put, get, open, remove };
+})();
+
+const PAY_METHODS = ['كاش', 'تحويل بنكي', 'إنستاباي', 'محفظة (فودافون كاش…)', 'شيك'];
+
+function supplierLedger(s){ return Array.isArray(s.ledger) ? s.ledger : []; }
+
+function supplierStats(s){
+  let bills = 0, paid = 0;
+  supplierLedger(s).forEach(e => {
+    const a = +e.amount || 0;
+    if (e.kind === 'pay') paid += a; else bills += a;
+  });
+  const opening = +s.balance || 0;
+  return { opening, bills, paid, due: opening + bills - paid };
+}
+
+function supplierDue(s){ return supplierStats(s).due; }
+
+/* ---------- شاشة حساب المورد ---------- */
+function supplierAccountHtml(s){
+  const st = supplierStats(s);
+  const rows = supplierLedger(s).slice().sort((a, b) =>
+    String(a.date || '').localeCompare(String(b.date || '')) || (a.created || 0) - (b.created || 0));
+  let run = st.opening;
+  const body = (st.opening
+      ? '<tr class="sup-opening"><td class="sup-date">—</td><td colspan="2" class="sup-what">رصيد قديم (قبل الحساب)</td><td class="num" data-l="عليّ">' + esc(dmoney(st.opening)) +
+        '</td><td class="num sup-empty">—</td><td class="num" data-l="الرصيد">' + esc(dmoney(st.opening)) + '</td><td class="sup-empty"></td><td class="sup-empty"></td></tr>'
+      : '') +
+    rows.map(e => {
+      const a = +e.amount || 0;
+      run += e.kind === 'pay' ? -a : a;
+      const p = e.projectId ? projectById(e.projectId) : null;
+      const acct = e.accountId ? accountById(e.accountId) : null;
+      const what = e.kind === 'pay'
+        ? '<span class="badge green">💸 دفعة</span>' + (e.method ? ' <span class="muted">' + esc(e.method) + '</span>' : '') +
+          (acct ? ' <span class="muted">من ' + esc(acct.name) + '</span>' : '')
+        : '<span class="badge red">🧾 فاتورة آجل</span>';
+      return '<tr>' +
+        '<td class="nowrap sup-date">' + esc(e.date || '-') + '</td>' +
+        '<td class="sup-what">' + what + (e.desc ? '<div class="sup-desc">' + esc(e.desc) + '</div>' : '') + '</td>' +
+        '<td data-l="المشروع"' + (p ? '' : ' class="sup-empty"') + '>' + (p ? esc(p.name) : '<span class="muted">—</span>') + '</td>' +
+        '<td class="num' + (e.kind === 'pay' ? ' sup-empty' : '') + '" data-l="عليّ">' + (e.kind === 'pay' ? '<span class="muted">—</span>' : '<span class="amount out">' + esc(dmoney(a)) + '</span>') + '</td>' +
+        '<td class="num' + (e.kind === 'pay' ? '' : ' sup-empty') + '" data-l="دفعت">' + (e.kind === 'pay' ? '<span class="amount in">' + esc(dmoney(a)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
+        '<td class="num" data-l="الرصيد"><b>' + esc(dmoney(run)) + '</b></td>' +
+        '<td class="sup-file' + (e.fileId ? '' : ' sup-empty') + '">' + (e.fileId
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-act="sup-file" data-sid="' + escAttr(s.id) + '" data-eid="' + escAttr(e.id) + '">' +
+              (e.fileType === 'pdf' ? '📄' : '🖼️') + ' عرض</button>'
+          : '<span class="muted">—</span>') + '</td>' +
+        '<td class="nowrap sup-btns">' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-act="sup-entry-edit" data-sid="' + escAttr(s.id) + '" data-eid="' + escAttr(e.id) + '">تعديل</button>' +
+          '<button type="button" class="btn btn-danger btn-sm" data-act="sup-entry-del" data-sid="' + escAttr(s.id) + '" data-eid="' + escAttr(e.id) + '">حذف</button>' +
+        '</td>' +
+      '</tr>';
+    }).join('');
+
+  return '<div class="sup-stats">' +
+      '<div class="sup-stat"><span>فواتير آجل</span><b>' + esc(dmoney(st.bills + st.opening)) + '</b></div>' +
+      '<div class="sup-stat"><span>دفعت</span><b class="amount in">' + esc(dmoney(st.paid)) + '</b></div>' +
+      '<div class="sup-stat is-due' + (st.due > 0 ? ' is-owed' : '') + '"><span>' + (st.due < 0 ? 'ليك عنده' : 'الباقي ليه') + '</span><b>' +
+        esc(dmoney(Math.abs(st.due))) + '</b></div>' +
+    '</div>' +
+    '<div class="sup-actions">' +
+      '<button type="button" class="btn btn-primary" data-act="sup-entry-new" data-kind="pay" data-sid="' + escAttr(s.id) + '">+ دفعة للمورد</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="sup-entry-new" data-kind="bill" data-sid="' + escAttr(s.id) + '">+ فاتورة آجل</button>' +
+      (s.phone ? '<span class="muted sup-phone" dir="ltr">' + esc(s.phone) + '</span>' : '') +
+    '</div>' +
+    (rows.length || st.opening
+      ? '<div class="table-wrap"><table class="sup-table"><thead><tr><th>التاريخ</th><th>البيان</th><th>المشروع</th>' +
+          '<th class="num">عليّ</th><th class="num">دفعت</th><th class="num">الرصيد</th><th>المرفق</th><th></th></tr></thead><tbody>' +
+          body + '</tbody></table></div>'
+      : emptyState('📒', 'مفيش حركات لسه', 'سجّل فاتورة الآجل لما تستلم البضاعة، والدفعة لما تدفع له.'));
+}
+
+function openSupplierAccount(sid){
+  const s = supplierById(sid);
+  if (!s) { Toast.err('المورد مش موجود.'); return; }
+  Modal.open('📒 حساب ' + esc(s.name), supplierAccountHtml(s), { wide: true });
+}
+
+function supplierEntryFormHtml(s, kind, e){
+  const isPay = kind === 'pay';
+  const accts = db.accounts || [];
+  return '<div class="form-grid">' +
+    '<div class="field"><label for="fSupAmount">' + (isPay ? 'المبلغ اللي دفعته' : 'قيمة الفاتورة') + '</label>' +
+      '<input id="fSupAmount" type="number" min="0" step="any" inputmode="decimal" value="' + escAttr(e ? e.amount : '') + '"></div>' +
+    '<div class="field"><label for="fSupDate">التاريخ</label>' +
+      '<input id="fSupDate" type="date" value="' + escAttr(e ? e.date : today()) + '"></div>' +
+    (isPay
+      ? '<div class="field"><label for="fSupMethod">طريقة الدفع</label><select id="fSupMethod">' +
+          PAY_METHODS.map(m => '<option' + (e && e.method === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') +
+        '</select></div>' +
+        (accts.length
+          ? '<div class="field"><label for="fSupAccount">دفعت من حساب</label><select id="fSupAccount">' +
+              '<option value="">مش من حساب من حساباتي</option>' +
+              accts.map(a => '<option value="' + escAttr(a.id) + '"' + (e && e.accountId === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') +
+            '</select><span class="hint">لو اخترت حساب، المبلغ بيتسحب منه في «حساباتي».</span></div>'
+          : '')
+      : '<div class="field"><label for="fSupProject">المشروع</label>' +
+          projectSelectHtml(e ? e.projectId : '').replace('id="fTxProject"', 'id="fSupProject"') +
+          '<span class="hint">بتتحسب بضاعة على المشروع على طول.</span></div>') +
+    '<div class="field span-2"><label for="fSupDesc">' + (isPay ? 'ملاحظة' : 'البيان (إيه البضاعة)') + '</label>' +
+      '<input id="fSupDesc" value="' + escAttr(e ? (e.desc || '') : '') + '" placeholder="' +
+        (isPay ? 'مثال: دفعة من الحساب' : 'مثال: 4 انفرتر + كابلات') + '"></div>' +
+    '<div class="field span-2"><label for="fSupFile">' + (isPay ? 'صورة التحويل أو الإيصال' : 'صورة الفاتورة أو PDF') + '</label>' +
+      '<input id="fSupFile" type="file" accept="image/*,application/pdf">' +
+      '<span class="hint">' + (e && e.fileId ? 'فيه مرفق: «' + esc(e.fileName || 'مرفق') + '». اختار ملف جديد بس لو عايز تغيّره.' : 'اختياري.') + '</span></div>' +
+  '</div>' +
+  '<div class="form-actions">' +
+    '<button type="button" class="btn btn-primary" data-act="sup-entry-save" data-sid="' + escAttr(s.id) + '" data-kind="' + kind + '"' +
+      (e ? ' data-eid="' + escAttr(e.id) + '"' : '') + '>' + (e ? 'حفظ التعديل' : 'حفظ') + '</button>' +
+    '<button type="button" class="btn btn-ghost" data-act="sup-open" data-sid="' + escAttr(s.id) + '">رجوع للحساب</button>' +
+  '</div>';
+}
+
+/* حركة المشروع المربوطة بفاتورة الآجل */
+function syncBillTx(s, e){
+  let t = e.txId ? db.transactions.find(x => x.id === e.txId) : null;
+  if (!t) {
+    t = { id: uid(), type: 'purchase', created: Date.now() };
+    db.transactions.push(t);
+    e.txId = t.id;
+  }
+  Object.assign(t, {
+    amount: +e.amount || 0,
+    projectId: e.projectId || '',
+    desc: 'فاتورة آجل' + (e.desc ? ' — ' + e.desc : ''),
+    partyName: s.name,
+    date: e.date,
+    supplierId: s.id,
+    supplierEntryId: e.id
+  });
+  if (e.projectId) { t.side = 'goods'; delete t.goodsAmount; }
+  else { delete t.side; delete t.goodsAmount; }
+}
+
+/* سحب الدفعة من «حساباتي» لو اختار حساب */
+function syncPayAcctTx(s, e){
+  let t = e.acctTxId ? (db.accountTx || []).find(x => x.id === e.acctTxId) : null;
+  if (!e.accountId) {
+    if (t) db.accountTx = db.accountTx.filter(x => x.id !== t.id);
+    e.acctTxId = '';
+    return;
+  }
+  if (!t) {
+    t = { id: uid(), type: 'withdraw', created: Date.now(), toAccountId: '' };
+    db.accountTx = db.accountTx || [];
+    db.accountTx.push(t);
+    e.acctTxId = t.id;
+  }
+  Object.assign(t, {
+    accountId: e.accountId,
+    amount: +e.amount || 0,
+    date: e.date,
+    notes: 'دفعة للمورد ' + s.name + (e.desc ? ' — ' + e.desc : ''),
+    supplierId: s.id,
+    supplierEntryId: e.id
+  });
+}
+
+Actions['sup-open'] = function(el){ openSupplierAccount(el.dataset.sid || el.dataset.id); };
+
+Actions['sup-entry-new'] = function(el){
+  const s = supplierById(el.dataset.sid);
+  if (!s) return;
+  const kind = el.dataset.kind === 'pay' ? 'pay' : 'bill';
+  Modal.open((kind === 'pay' ? '💸 دفعة لـ ' : '🧾 فاتورة آجل من ') + esc(s.name), supplierEntryFormHtml(s, kind, null));
+};
+
+Actions['sup-entry-edit'] = function(el){
+  const s = supplierById(el.dataset.sid);
+  const e = s && supplierLedger(s).find(x => x.id === el.dataset.eid);
+  if (!e) return;
+  Modal.open('تعديل ' + (e.kind === 'pay' ? 'دفعة' : 'فاتورة آجل') + ' — ' + esc(s.name), supplierEntryFormHtml(s, e.kind, e));
+};
+
+Actions['sup-entry-save'] = async function(btn){
+  const s = supplierById(btn.dataset.sid);
+  if (!s) return;
+  const kind = btn.dataset.kind === 'pay' ? 'pay' : 'bill';
+  const amount = +byId('fSupAmount').value;
+  if (!(amount > 0)) { Toast.warn('اكتب مبلغ أكبر من صفر.'); byId('fSupAmount').focus(); return; }
+  const date = byId('fSupDate').value || today();
+  const file = byId('fSupFile').files[0];
+
+  let up = null;
+  if (file) {
+    btn.classList.add('is-loading'); btn.disabled = true;
+    try { up = await FileStore.put(file); }
+    catch(err){
+      btn.classList.remove('is-loading'); btn.disabled = false;
+      Toast.err(err.message || 'تعذر رفع المرفق.');
+      return;
+    }
+  }
+
+  if (!Array.isArray(s.ledger)) s.ledger = [];
+  let e = btn.dataset.eid ? s.ledger.find(x => x.id === btn.dataset.eid) : null;
+  const isNew = !e;
+  if (!e) { e = { id: uid(), kind, created: Date.now() }; s.ledger.push(e); }
+  const oldFile = e.fileId;
+  Object.assign(e, { amount, date, desc: byId('fSupDesc').value.trim() });
+  if (kind === 'pay') {
+    e.method = byId('fSupMethod').value;
+    e.accountId = byId('fSupAccount') ? byId('fSupAccount').value : (e.accountId || '');
+    syncPayAcctTx(s, e);
+  } else {
+    e.projectId = byId('fSupProject').value;
+    syncBillTx(s, e);
+  }
+  if (up) {
+    Object.assign(e, { fileId: up.id, fileName: up.name, fileType: up.type });
+    if (oldFile) FileStore.remove(oldFile);
+  }
+
+  Data.logActivity(isNew ? 'create' : 'update',
+    (kind === 'pay' ? 'دفعة للمورد ' : 'فاتورة آجل من ') + s.name + ' بمبلغ ' + fmt(amount));
+  renderUI();
+  Data.save().catch(handleSaveError);
+  openSupplierAccount(s.id);
+  Toast.ok(isNew ? 'اتسجلت' : 'اتعدلت');
+};
+
+Actions['sup-entry-del'] = async function(el){
+  const s = supplierById(el.dataset.sid);
+  const e = s && supplierLedger(s).find(x => x.id === el.dataset.eid);
+  if (!e) return;
+  const ok = await confirmAction({
+    title: 'حذف ' + (e.kind === 'pay' ? 'دفعة' : 'فاتورة آجل'),
+    message: 'هتحذف ' + (e.kind === 'pay' ? 'دفعة' : 'فاتورة') + ' بمبلغ ' + fmt(e.amount) + ' بتاريخ ' + (e.date || '') + ' من حساب ' + s.name +
+      (e.kind === 'bill' ? '، والحركة بتاعتها على المشروع هتتشال كمان.' : (e.acctTxId ? '، والسحب بتاعها من حساباتك هيتشال كمان.' : '.')),
+    confirmLabel: 'حذف'
+  });
+  if (!ok) { openSupplierAccount(s.id); return; }
+  s.ledger = supplierLedger(s).filter(x => x.id !== e.id);
+  if (e.txId) db.transactions = db.transactions.filter(x => x.id !== e.txId);
+  if (e.acctTxId) db.accountTx = (db.accountTx || []).filter(x => x.id !== e.acctTxId);
+  if (e.fileId) FileStore.remove(e.fileId);
+  Data.logActivity('delete', 'حذف ' + (e.kind === 'pay' ? 'دفعة' : 'فاتورة آجل') + ' من حساب ' + s.name);
+  renderUI();
+  Data.save().catch(handleSaveError);
+  openSupplierAccount(s.id);
+  Toast.ok('اتحذفت');
+};
+
+Actions['sup-file'] = function(el){
+  const s = supplierById(el.dataset.sid);
+  const e = s && supplierLedger(s).find(x => x.id === el.dataset.eid);
+  if (e && e.fileId) FileStore.open(e.fileId, e.fileType, e.fileName);
+};
+
+/* حركة المشروع اللي جاية من فاتورة آجل بتتعدل وتتحذف من حساب المورد،
+   عشان الحساب والمشروع يفضلوا ماشيين مع بعض. */
+['tx-edit', 'tx-del'].forEach(name => {
+  const orig = Actions[name];
+  Actions[name] = function(el){
+    const t = db.transactions.find(x => x.id === (el.dataset && el.dataset.id));
+    if (t && t.supplierEntryId && supplierById(t.supplierId)) {
+      Toast.warn('الحركة دي فاتورة آجل — بتتعدل وتتحذف من حساب المورد.');
+      openSupplierAccount(t.supplierId);
+      return;
+    }
+    return orig.apply(this, arguments);
+  };
 });
 </script>
 <!-- DELTA-PRICES:END -->
